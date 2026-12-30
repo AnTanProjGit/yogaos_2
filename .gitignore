@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+/dist/
+.npm-cache/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+/models/vosk-model-small-ru-0.22/
+/models/vosk-model-small-ru-0.22.zip
+*.py[cod]
+frontend/node_modules/
+frontend/.next/
+node_modules/
