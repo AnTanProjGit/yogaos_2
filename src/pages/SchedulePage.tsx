@@ -136,6 +136,7 @@ export function SchedulePage({
   }
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [scheduleToEdit, setScheduleToEdit] = useState<ScheduleDetail | null>(null);
   const [plans, setPlans] = useState<ClassPlanSummary[]>([]);
   const [instructors, setInstructors] = useState<Instructor[]>([]);
   const [newClassId, setNewClassId] = useState("");
@@ -232,12 +233,24 @@ export function SchedulePage({
       .catch(() => {});
   }, [studio.organization_id, isAdmin]);
 
-  async function openCreateModal() {
+  async function openScheduleForm(existing: ScheduleDetail | null = null) {
+    setScheduleToEdit(existing);
     setCreateError("");
     setCreateOpen(true);
+    setNewClassId("");
+    setNewInstructorId(existing?.instructor_id || "");
+    setNewRoom(existing?.room || "Зал света");
+    setNewStart(existing ? new Intl.DateTimeFormat("sv-SE", {
+      timeZone: existing.timezone, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit",
+    }).format(new Date(existing.starts_at)).replace(" ", "T") : localDateInputValue(24));
+    setNewDuration(existing ? String(durationMinutes(existing.starts_at, existing.ends_at)) : "60");
+    setNewCapacity(String(existing?.capacity ?? 12));
+    setNewOccurrences("1");
+    setNewWaitlist(existing?.waitlist_enabled ?? true);
     try {
       const [pl, ins] = await Promise.all([
-        apiRequest<{ items: ClassPlanSummary[] }>("/classes", {
+        existing ? Promise.resolve({ items: [] }) : apiRequest<{ items: ClassPlanSummary[] }>("/classes", {
           orgId: studio.organization_id,
           query: { is_template: false, limit: 50 },
         }),
@@ -246,51 +259,44 @@ export function SchedulePage({
       setPlans(pl.items);
       setInstructors(ins);
       if (pl.items[0]) setNewClassId(pl.items[0].id);
-      if (ins[0]) setNewInstructorId(ins[0].id);
+      if (!existing?.instructor_id && ins[0]) setNewInstructorId(ins[0].id);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Не удалось загрузить справочники.");
     }
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  async function handleScheduleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const chosenPlan = plans.find((p) => p.id === newClassId);
-    if (!chosenPlan || !page) return;
+    const timezone = scheduleToEdit?.timezone ?? page?.timezone;
+    if (!timezone || (!chosenPlan && !scheduleToEdit)) return;
     setCreateBusy(true);
     setCreateError("");
     try {
-      const startDt = new Date(newStart);
+      const startDt = new Date(`${newStart}:00Z`);
       const endDt = new Date(startDt.getTime() + Number(newDuration) * 60_000);
-      const toLocalIso = (dt: Date) => {
-        const y = dt.getFullYear();
-        const m = String(dt.getMonth() + 1).padStart(2, "0");
-        const d = String(dt.getDate()).padStart(2, "0");
-        const hh = String(dt.getHours()).padStart(2, "0");
-        const mm = String(dt.getMinutes()).padStart(2, "0");
-        return `${y}-${m}-${d}T${hh}:${mm}:00`;
-      };
-      const created = await apiRequest<{ id: string }>("/schedules", {
-        method: "POST",
+      const saved = await apiRequest<{ id: string }>(scheduleToEdit ? `/schedules/${scheduleToEdit.id}` : "/schedules", {
+        method: scheduleToEdit ? "PUT" : "POST",
         orgId: studio.organization_id,
         body: {
-          class_id: chosenPlan.id,
-          class_version: chosenPlan.version,
+          ...(chosenPlan && !scheduleToEdit ? {
+            class_id: chosenPlan.id, class_version: chosenPlan.version, occurrences: Number(newOccurrences),
+          } : {}),
           instructor_id: newInstructorId,
           room: newRoom.trim(),
-          timezone: page.timezone,
-          starts_at: toLocalIso(startDt),
-          ends_at: toLocalIso(endDt),
+          timezone,
+          starts_at: startDt.toISOString().slice(0, 19),
+          ends_at: endDt.toISOString().slice(0, 19),
           capacity: Number(newCapacity),
           waitlist_enabled: newWaitlist,
-          occurrences: Number(newOccurrences),
         },
       });
       setCreateOpen(false);
-      await loadList();
-      setSelectedId(created.id);
+      await Promise.all([loadList(), scheduleToEdit ? loadDetail(saved.id) : undefined]);
+      setSelectedId(saved.id);
       setDetailsOpen(true);
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "Не удалось создать занятие.");
+      setCreateError(err instanceof Error ? err.message : "Не удалось сохранить занятие.");
     } finally {
       setCreateBusy(false);
     }
@@ -436,7 +442,7 @@ export function SchedulePage({
             </button>
           </div>
           {isAdmin ? (
-            <Button variant="primary" size="sm" onClick={openCreateModal}>
+            <Button variant="primary" size="sm" onClick={() => void openScheduleForm()}>
               <Plus className="h-4 w-4" />
               Занятие
             </Button>
@@ -457,7 +463,7 @@ export function SchedulePage({
               description="Переключите дату или поставьте новое занятие из сохранённого плана."
               action={
                 isAdmin ? (
-                  <Button variant="primary" size="sm" onClick={openCreateModal}>
+                  <Button variant="primary" size="sm" onClick={() => void openScheduleForm()}>
                     <Plus className="h-4 w-4" />
                     Добавить занятие
                   </Button>
@@ -466,6 +472,12 @@ export function SchedulePage({
             />
           ) : (
             <div className="divide-y divide-line">
+              <div className="flex items-center gap-4 px-5 py-2 text-xs font-medium text-ink-muted">
+                <span className="w-[92px] shrink-0">Время</span>
+                <span className="flex-1">Занятие</span>
+                <span className="w-[96px] shrink-0 text-right">Места</span>
+                <span aria-hidden="true" className="w-4 shrink-0" />
+              </div>
               {[...groupedByDay.entries()].map(([dayLabel, items]) => (
                 <div key={dayLabel}>
                   <div className="border-b border-line bg-surface-subtle/60 px-5 py-2 text-xs font-semibold text-ink-muted capitalize">
@@ -816,6 +828,9 @@ export function SchedulePage({
                         </h3>
                         <span className="text-[11px] text-ink-subtle">Наведите или нажмите для описания</span>
                       </div>
+                      {detail.plan.objective ? (
+                        <p className="text-sm leading-relaxed text-ink-muted">{detail.plan.objective}</p>
+                      ) : null}
                       <div className="divide-y divide-line border border-line rounded-lg overflow-hidden">
                         {detail.plan.blocks.map((bl, idx) => {
                           const ex = detail.exercises.find((e) => e.id === bl.exercise_id);
@@ -880,6 +895,9 @@ export function SchedulePage({
 
                   {isAdmin && canChangeBookings ? (
                     <div className="border-t border-line pt-4 flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => void openScheduleForm(detail)}>
+                        Редактировать занятие
+                      </Button>
                       <Button size="sm" variant="ghost" onClick={() => handleCancelSchedule(false)}>
                         Отменить занятие
                       </Button>
@@ -898,15 +916,15 @@ export function SchedulePage({
         ) : null}
       </div>
 
-      {/* Create Schedule Modal */}
+      {/* Schedule form */}
       <Modal
         open={createOpen}
-        title="Новое занятие в расписании"
-        description="Выберите сохранённый план, преподавателя, зал и количество повторов."
+        title={scheduleToEdit ? "Редактирование занятия" : "Новое занятие в расписании"}
+        description={scheduleToEdit ? `${scheduleToEdit.title} · ${scheduleToEdit.timezone}` : "Выберите сохранённый план, преподавателя, зал и количество повторов."}
         onClose={() => setCreateOpen(false)}
       >
-        <form onSubmit={handleCreate} className="space-y-4">
-          <Field label="План занятия">
+        <form onSubmit={handleScheduleSubmit} className="space-y-4">
+          {!scheduleToEdit ? <Field label="План занятия">
             <Select value={newClassId} onChange={(e) => setNewClassId(e.target.value)} required>
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -914,7 +932,7 @@ export function SchedulePage({
                 </option>
               ))}
             </Select>
-          </Field>
+          </Field> : null}
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Преподаватель">
               <Select value={newInstructorId} onChange={(e) => setNewInstructorId(e.target.value)} required>
@@ -934,16 +952,16 @@ export function SchedulePage({
               <Input type="datetime-local" value={newStart} onChange={(e) => setNewStart(e.target.value)} required />
             </Field>
             <Field label="Длительность (мин)">
-              <Input type="number" min={15} max={720} value={newDuration} onChange={(e) => setNewDuration(e.target.value)} required />
+              <Input type="number" min={1} max={720} value={newDuration} onChange={(e) => setNewDuration(e.target.value)} required />
             </Field>
           </div>
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Вместимость">
               <Input type="number" min={1} max={100} value={newCapacity} onChange={(e) => setNewCapacity(e.target.value)} required />
             </Field>
-            <Field label="Еженедельных повторов (1–12)">
+            {!scheduleToEdit ? <Field label="Еженедельных повторов (1–12)">
               <Input type="number" min={1} max={12} value={newOccurrences} onChange={(e) => setNewOccurrences(e.target.value)} required />
-            </Field>
+            </Field> : null}
           </div>
           <label className="flex items-center gap-2 text-sm text-ink cursor-pointer">
             <input type="checkbox" checked={newWaitlist} onChange={(e) => setNewWaitlist(e.target.checked)} className="h-4 w-4 accent-[#1f4a3a]" />
@@ -955,7 +973,7 @@ export function SchedulePage({
               Отмена
             </Button>
             <Button type="submit" variant="primary" loading={createBusy}>
-              Создать
+              {scheduleToEdit ? "Сохранить" : "Создать"}
             </Button>
           </div>
         </form>

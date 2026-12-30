@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  check:
+  frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,3 +13,33 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run build
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env:
+          POSTGRES_DB: yogaos_test
+          POSTGRES_USER: yogaos
+          POSTGRES_PASSWORD: yogaos
+        ports:
+          - "55432:5432"
+        options: >-
+          --health-cmd "pg_isready -U yogaos -d yogaos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://yogaos:yogaos@127.0.0.1:55432/yogaos_test
+      YOGAOS_TEST_DATABASE_URL: postgresql+asyncpg://yogaos:yogaos@127.0.0.1:55432/yogaos_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check app migrations tests
+      - run: alembic upgrade head
+      - run: python -m pytest -q

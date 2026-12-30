@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.js",
+    "dev": "vite",
     "build": "vite build",
-    "start": "NODE_ENV=production tsx server.js",
+    "start": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+    "dev:legacy": "tsx server.js",
     "lint": "tsc --noEmit && node --check server.js"
   },
   "dependencies": {

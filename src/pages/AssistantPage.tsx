@@ -203,7 +203,7 @@ export function AssistantPage({
     try {
       const blocks = await apiRequest<GroupBlock[]>(
         `/staff/groups/${group.schedule_id}/draft`,
-        { method: "POST", orgId },
+        { method: "POST", orgId, query: { atlas_fallback: true } },
       );
       setDraftBlocks(blocks);
     } catch (err) {

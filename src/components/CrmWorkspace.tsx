@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { ApiError, apiRequest } from "../lib/api";
 import {
   formatDate,
-  formatDateTime,
   formatRubles,
-  formatTime,
+  isInstructorRole,
 } from "../lib/format";
 import type {
   AttendanceRow,
   CrmLead,
+  KnowledgeSource,
   PaymentSchedule,
   Student,
   StudioMember,
@@ -28,10 +28,10 @@ import {
   Textarea,
 } from "./ui";
 import { PaymentScheduleModal, PaymentStatusButton } from "./PaymentStatus";
-import { PaymentTimeline } from "./PaymentTimeline";
-import { AttendanceMatrix } from "./AttendanceMatrix";
+import { AttendanceCalendar, PaymentsCalendar } from "./CrmCalendars";
+import { CrmReports } from "./CrmReports";
 
-type CrmSubTab = "payments" | "subscriptions" | "students" | "attendance" | "leads";
+type CrmSubTab = "payments" | "subscriptions" | "students" | "attendance" | "leads" | "reports";
 
 const LEAD_STAGE_LABELS: Record<CrmLead["stage"], string> = {
   new: "Новая заявка",
@@ -52,6 +52,8 @@ export function CrmWorkspace({
   members,
   schedules,
   students,
+  sources,
+  timezone,
   loading,
   error,
   onReload,
@@ -61,10 +63,12 @@ export function CrmWorkspace({
   members: StudioMember[];
   schedules: PaymentSchedule[];
   students: Student[];
+  sources: KnowledgeSource[];
+  timezone: string;
   loading: boolean;
   error: string;
   onReload: () => Promise<void>;
-  onOpenNewPayment: (defaults?: { instructorId?: string; subPlanId?: string; title?: string; priceRub?: string }) => void;
+  onOpenNewPayment: (defaults?: { instructorId?: string; subPlanId?: string; title?: string; priceRub?: string; studentId?: string; dueDate?: string }) => void;
 }) {
   const [subTab, setSubTab] = useState<CrmSubTab>("payments");
   const [trainerFilter, setTrainerFilter] = useState<string>("all");
@@ -74,6 +78,7 @@ export function CrmWorkspace({
   const [attendanceRows, setAttendanceRows] = useState<AttendanceRow[]>([]);
   const [leads, setLeads] = useState<CrmLead[]>([]);
   const [crmLoading, setCrmLoading] = useState(true);
+  const [crmLoaded, setCrmLoaded] = useState(false);
   const [crmError, setCrmError] = useState("");
   const [editingPs, setEditingPs] = useState<PaymentSchedule | null>(null);
 
@@ -113,7 +118,7 @@ export function CrmWorkspace({
   const [ldBusy, setLdBusy] = useState(false);
 
   const trainers = useMemo(
-    () => members.filter((m) => m.role !== "student"),
+    () => members.filter((m) => isInstructorRole(m.role) && m.user.is_active),
     [members],
   );
 
@@ -129,6 +134,7 @@ export function CrmWorkspace({
       setSubscriptions(subs);
       setAttendanceRows(att);
       setLeads(ld);
+      setCrmLoaded(true);
     } catch (err) {
       setCrmError(err instanceof ApiError ? err.message : "Не удалось загрузить таблицы CRM.");
     } finally {
@@ -318,18 +324,13 @@ export function CrmWorkspace({
   }
 
   // --- Handlers: Attendance inline ---
-  async function handleMarkAttendance(row: AttendanceRow, value: "present" | "absent" | null) {
-    setCrmError("");
-    try {
-      await apiRequest(`/attendance/${row.booking_id}`, {
-        method: "POST",
-        orgId,
-        body: { attendance: value },
-      });
-      await loadCrmTables();
-    } catch (err) {
-      setCrmError(err instanceof ApiError ? err.message : "Не удалось отметить посещение.");
-    }
+  async function handleMarkAttendance(row: AttendanceRow, value: AttendanceRow["attendance"]) {
+    await apiRequest(`/attendance/${row.booking_id}`, {
+      method: "POST",
+      orgId,
+      body: { attendance: value },
+    });
+    await loadCrmTables();
   }
 
   // --- Handlers: Leads ---
@@ -418,9 +419,6 @@ export function CrmWorkspace({
             );
           })}
         </div>
-        <span className="text-[11px] text-ink-subtle whitespace-nowrap">
-          Сохранение напрямую в PostgreSQL
-        </span>
       </div>
 
       {/* Classic CRM Sub-Navigation */}
@@ -435,6 +433,7 @@ export function CrmWorkspace({
             { value: "students", label: "Ученики", count: filteredStudents.length },
             { value: "attendance", label: "График посещений", count: filteredAttendance.length },
             { value: "leads", label: "Заявки и заметки", count: filteredLeads.length },
+            { value: "reports", label: "Выборки" },
           ]}
         />
       </div>
@@ -442,96 +441,25 @@ export function CrmWorkspace({
       {error ? <ErrorBanner message={error} onRetry={reloadAll} /> : null}
       {crmError ? <ErrorBanner message={crmError} onRetry={loadCrmTables} /> : null}
 
-      {/* 1. PAYMENT SCHEDULE */}
       {subTab === "payments" ? (
-        <div className="space-y-6">
-          {loading ? (
-            <section className="rounded-xl border border-line bg-surface">
-              <SkeletonRows count={4} />
-            </section>
-          ) : (
-            <PaymentTimeline
-              schedules={filteredPayments}
-              onSelectSchedule={setEditingPs}
-              headerAction={
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() =>
-                    onOpenNewPayment(
-                      trainerFilter !== "all" ? { instructorId: trainerFilter } : undefined,
-                    )
-                  }
-                >
-                  <Plus className="h-4 w-4" />
-                  Новый график
-                </Button>
-              }
-            />
-          )}
-
-          <section className="rounded-xl border border-line bg-surface overflow-hidden">
-            <div className="border-b border-line px-6 py-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-ink">Все графики оплат учеников</h2>
-                <p className="text-xs text-ink-subtle">
-                  Нажмите на иконку в столбце «Статус», чтобы открыть график платежей, скидки, долги и заметки.
-                </p>
-              </div>
-              <span className="font-mono text-xs tabular-nums text-ink-subtle">{filteredPayments.length}</span>
-            </div>
-            {loading ? (
-              <SkeletonRows count={4} />
-            ) : filteredPayments.length === 0 ? (
-              <EmptyState title="В этом потоке графиков платежей нет" />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="border-b border-line bg-surface-subtle/50 text-xs text-ink-muted">
-                    <tr>
-                      <th className="px-6 py-3 text-left font-medium">Дата</th>
-                      <th className="px-4 py-3 text-left font-medium">Ученик</th>
-                      <th className="px-4 py-3 text-left font-medium">Абонемент и поток</th>
-                      <th className="px-4 py-3 text-right font-medium">Скидка</th>
-                      <th className="px-4 py-3 text-right font-medium">Оплачено / План</th>
-                      <th className="px-6 py-3 text-right font-medium">Статус</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {filteredPayments.map((ps) => (
-                      <tr key={ps.id} className="hover:bg-surface-subtle/40">
-                        <td className="px-6 py-3.5 font-mono text-xs tabular-nums text-ink-muted whitespace-nowrap">
-                          {ps.due_date
-                            ? formatDate(ps.due_date, { day: "numeric", month: "short", year: "numeric" })
-                            : "—"}
-                        </td>
-                        <td className="px-4 py-3.5 font-medium text-ink whitespace-nowrap">
-                          {ps.student_name || "Ученик"}
-                        </td>
-                        <td className="px-4 py-3.5 text-ink-muted">
-                          <p className="text-ink font-medium">{ps.title}</p>
-                          <p className="text-xs text-ink-subtle truncate max-w-[280px]">
-                            {ps.instructor_name || "Общий поток"}
-                            {ps.notes ? ` · ${ps.notes}` : ""}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-mono text-xs tabular-nums text-accent-ink whitespace-nowrap">
-                          {ps.discount_minor > 0 ? formatRubles(ps.discount_minor) : "—"}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-mono text-xs tabular-nums text-ink whitespace-nowrap">
-                          {formatRubles(ps.paid_amount_minor)} / {formatRubles(ps.net_amount_minor)}
-                        </td>
-                        <td className="px-6 py-3.5 text-right whitespace-nowrap">
-                          <PaymentStatusButton schedule={ps} showLabel onClick={() => setEditingPs(ps)} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </div>
+        loading && students.length === 0 && schedules.length === 0 ? <SkeletonRows count={4} /> : (
+          <PaymentsCalendar
+            students={filteredStudents}
+            schedules={filteredPayments}
+            timezone={timezone}
+            onOpen={setEditingPs}
+            onAdd={(studentId, dueDate) => onOpenNewPayment({
+              studentId, dueDate, instructorId: trainerFilter === "all" ? undefined : trainerFilter,
+            })}
+            headerAction={
+              <Button variant="primary" size="sm"
+                onClick={() => onOpenNewPayment(trainerFilter === "all" ? undefined : { instructorId: trainerFilter })}>
+                <Plus className="h-4 w-4" />
+                Новый график
+              </Button>
+            }
+          />
+        )
       ) : null}
 
       {/* 2. SUBSCRIPTIONS CATALOG WITH DESCRIPTIONS */}
@@ -710,19 +638,19 @@ export function CrmWorkspace({
         </section>
       ) : null}
 
-      {/* 4. ATTENDANCE MATRIX TABLE (Неделя / Месяц / Год · Абонемент | Дни | Статус) */}
       {subTab === "attendance" ? (
-        crmLoading ? (
-          <section className="rounded-xl border border-line bg-surface p-6">
-            <SkeletonRows count={5} />
-          </section>
-        ) : (
-          <AttendanceMatrix
-            attendanceRows={filteredAttendance}
-            paymentSchedules={filteredPayments}
-            onMarkAttendance={handleMarkAttendance}
-            onOpenPaymentSchedule={(ps) => setEditingPs(ps)}
-          />
+        crmLoading && !crmLoaded ? <SkeletonRows count={5} /> : (
+          <AttendanceCalendar students={filteredStudents} rows={filteredAttendance} timezone={timezone}
+            onMark={handleMarkAttendance} onOpenPayment={setEditingPs} />
+        )
+      ) : null}
+
+      {subTab === "reports" ? (
+        (loading && students.length === 0 && schedules.length === 0) || (crmLoading && !crmLoaded) ? <SkeletonRows count={5} /> : (
+          <CrmReports key={orgId} orgId={orgId} timezone={timezone} students={students}
+            payments={schedules} attendance={attendanceRows} subscriptions={subscriptions}
+            leads={leads} members={members} sources={sources} editStudent={openStudentModal}
+            editPayment={setEditingPs} editSubscription={openSubModal} editLead={openLeadModal} />
         )
       ) : null}
 

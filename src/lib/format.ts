@@ -52,6 +52,10 @@ export function isStaffRole(role?: Role | null): boolean {
   return role === "owner" || role === "admin" || role === "teacher";
 }
 
+export function isInstructorRole(role?: Role | null): boolean {
+  return role === "owner" || role === "teacher";
+}
+
 export function formatInitials(name: string): string {
   const parts = String(name || "")
     .trim()

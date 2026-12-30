@@ -7,6 +7,7 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+*.egg-info/
 /models/vosk-model-small-ru-0.22/
 /models/vosk-model-small-ru-0.22.zip
 *.py[cod]

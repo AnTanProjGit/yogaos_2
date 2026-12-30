@@ -6,6 +6,17 @@ import { signInWithGoogle } from "../lib/firebase";
 import { formatInitials, ROLE_LABELS } from "../lib/format";
 import type { Membership } from "../types";
 import { Button, ErrorBanner, Field, Input, SegmentedTabs } from "../components/ui";
+import { PasswordRecoveryModal } from "../components/PasswordRecoveryModal";
+
+const LAST_EMAIL_KEY = "yogaos.last-login-email";
+
+function lastLoginEmail() {
+  try {
+    return localStorage.getItem(LAST_EMAIL_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 
 function BrandMark({ light = false }: { light?: boolean }) {
   return (
@@ -50,25 +61,40 @@ function AuthAside() {
   );
 }
 
-export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) {
+export function LoginPage({
+  onAuthenticated, resetToken, onCloseRecovery, onPasswordReset,
+}: {
+  onAuthenticated: () => void;
+  resetToken: string | null;
+  onCloseRecovery: () => void;
+  onPasswordReset: () => void;
+}) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(lastLoginEmail);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitCredentials(
+    authMode: "login" | "register",
+    credentials: Record<string, string | boolean>,
+  ) {
     setError("");
     setBusy(true);
     try {
-      const payload: Record<string, string> = {
-        email: email.trim(),
-        password,
-      };
-      if (mode === "register") payload.full_name = fullName.trim();
-      await authenticate(mode, payload);
+      await authenticate(authMode, credentials);
+      try {
+        if (credentials.remember_me && typeof credentials.email === "string") {
+          localStorage.setItem(LAST_EMAIL_KEY, credentials.email);
+        } else {
+          localStorage.removeItem(LAST_EMAIL_KEY);
+        }
+      } catch {
+        // The server can remember the session even if browser storage is disabled.
+      }
       onAuthenticated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти.");
@@ -77,11 +103,18 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
     }
   }
 
-  function fillDemo(demoEmail: string) {
-    setMode("login");
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const credentials: Record<string, string | boolean> = { email: email.trim(), password };
+    if (mode === "register") credentials.full_name = fullName.trim();
+    else credentials.remember_me = remember;
+    void submitCredentials(mode, credentials);
+  }
+
+  function signInToDemo(demoEmail: string) {
     setEmail(demoEmail);
-    setPassword("yogaos123");
-    setError("");
+    setPassword("");
+    void submitCredentials("login", { email: demoEmail, password: "yogaos123" });
   }
 
   async function handleGoogleSignIn() {
@@ -90,7 +123,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
     try {
       const cred = await signInWithGoogle();
       const idToken = await cred.user.getIdToken();
-      await authenticateWithFirebase(idToken);
+      await authenticateWithFirebase(idToken, remember && mode === "login");
       onAuthenticated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти через Google.");
@@ -157,6 +190,18 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
               />
             </Field>
 
+            {mode === "login" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <label className="flex items-center gap-2 text-ink-muted">
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-[#1f4a3a]" />
+                  Запомнить вход
+                </label>
+                <button type="button" className="font-medium text-accent-ink hover:underline" onClick={() => setForgotOpen(true)}>
+                  Забыли пароль?
+                </button>
+              </div>
+            ) : null}
+
             <Field label="Пароль" hint={mode === "register" ? "Не менее 8 символов" : undefined}>
               <Input
                 type="password"
@@ -189,19 +234,31 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
 
           {mode === "login" ? (
             <div className="border-t border-line pt-5 space-y-2.5">
-              <p className="text-xs text-ink-subtle">Быстрый вход в демо-студию «Тихий сад»</p>
+              <p className="text-xs text-ink-subtle">Быстрый вход в студию «Тихий сад · Демо»</p>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" onClick={() => fillDemo("anna@yogaos.ru")}>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => signInToDemo("anna@yogaos.ru")}>
                   Владелец
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => fillDemo("elena@yogaos.ru")}>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => signInToDemo("elena@yogaos.ru")}>
                   Преподаватель
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => fillDemo("maria@example.com")}>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => signInToDemo("maria@example.com")}>
                   Ученик
                 </Button>
               </div>
             </div>
+          ) : null}
+          {forgotOpen || resetToken ? (
+            <PasswordRecoveryModal
+              key={resetToken || "forgot"}
+              token={resetToken}
+              email={email}
+              onClose={() => {
+                setForgotOpen(false);
+                onCloseRecovery();
+              }}
+              onReset={onPasswordReset}
+            />
           ) : null}
         </div>
       </section>

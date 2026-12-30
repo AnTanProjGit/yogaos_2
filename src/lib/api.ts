@@ -1,4 +1,7 @@
-import type { ClassBlockCheck, TokenPair } from "../types";
+import type { ClassBlockCheck, Role, TokenPair } from "../types";
+
+type BrowserSession = { access_token: string; demo_roles: Role[]; demo_role: Role | null };
+type SessionTokens = TokenPair & { browser?: Omit<BrowserSession, "access_token"> };
 
 const BASE = "/api/v1";
 const SESSION_KEY = "yogaos.session";
@@ -31,6 +34,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   "Student practice restrictions block booking": "Ограничения или статус профиля здоровья блокируют запись.",
   "Student already booked at this time": "Ученик уже записан на другое занятие в это время.",
   "Schedule is full": "Свободных мест нет, лист ожидания выключен.",
+  "Schedule capacity is below confirmed bookings": "Вместимость не может быть меньше числа подтверждённых записей.",
   "Attendance is only available after the start for confirmed bookings":
     "Посещаемость отмечается после начала занятия для подтверждённых записей.",
   "Invitation is unavailable": "Проверьте код, срок действия и email вашего аккаунта.",
@@ -44,6 +48,19 @@ const ERROR_MESSAGES: Record<string, string> = {
   "Booking is not confirmed": "Действие доступно только для подтверждённой записи.",
   "Payment is already verified": "Оплата уже подтверждена администратором.",
   "MAX bot is not configured": "Внешний бот MAX не подключён в текущем окружении.",
+  "Google sign-in is unavailable": "Вход через Google недоступен. Войдите по электронной почте.",
+  "Ollama model is unavailable": "Указанная модель недоступна на сервере Ollama.",
+  "Gemini API key is not configured": "Для Gemini задайте GEMINI_API_KEY на сервере.",
+  "Gemini model is unavailable": "Проверьте название модели Gemini.",
+  "Member not found": "Участник студии не найден.",
+  "Member role cannot be changed": "Эту роль нельзя изменить с вашими правами.",
+  "Member password cannot be changed": "Для смены пароля нужны права во всех студиях участника.",
+  "Member profile cannot be changed": "Для изменения имени нужны права во всех студиях участника.",
+  "Member access cannot be revoked": "Доступ этого участника защищён.",
+  "Account is inactive": "Учётная запись неактивна.",
+  "Demo role is unavailable": "Эта демо-роль сейчас недоступна.",
+  "Password recovery is not configured": "Почта для восстановления пока не настроена. Попросите администратора создать ссылку для входа с новым паролем.",
+  "Password recovery link is unavailable": "Ссылка истекла или уже использована. Запросите новую ссылку.",
 };
 
 export class ApiError extends Error {
@@ -71,7 +88,7 @@ export class ApiError extends Error {
   }
 }
 
-let tokens: TokenPair | null = null;
+let tokens: SessionTokens | null = null;
 try {
   tokens = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
 } catch {
@@ -94,7 +111,7 @@ export function getTeacherScope(): string | null {
   return activeTeacherScope;
 }
 
-function saveTokens(next: TokenPair | null) {
+function saveTokens(next: SessionTokens | null) {
   tokens = next;
   if (next) sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
   else sessionStorage.removeItem(SESSION_KEY);
@@ -162,54 +179,92 @@ async function rawFetch(
   return data;
 }
 
+function browserTokens({ access_token, ...browser }: BrowserSession): SessionTokens {
+  return { access_token, browser, refresh_token: "", token_type: "bearer" };
+}
+
+export function getDemoSession() {
+  return tokens?.browser;
+}
+
+export async function rememberCurrentSession() {
+  const session = await apiRequest<BrowserSession>("/auth/session/remember", { method: "POST" });
+  saveTokens(browserTokens(session));
+}
+
+export async function restoreBrowserSession() {
+  const session = (await rawFetch("/auth/session")) as BrowserSession | null;
+  if (session) saveTokens(browserTokens(session));
+}
+
+async function requestDemoRole(role: Role) {
+  return (await rawFetch("/auth/demo-role", { method: "PUT", body: { role } })) as BrowserSession;
+}
+
+export async function switchDemoRole(role: Role) {
+  saveTokens(browserTokens(await requestDemoRole(role)));
+}
+
 async function refreshSession(): Promise<void> {
-  if (!tokens?.refresh_token) {
+  const session = tokens;
+  if (!session) {
     clearTokens();
     onExpiredHandler?.();
     throw new ApiError(401);
   }
   if (!refreshPromise) {
-    refreshPromise = rawFetch("/auth/refresh", {
-      method: "POST",
-      body: { refresh_token: tokens.refresh_token },
-    })
+    const renewal = session.browser
+      ? (session.browser.demo_role && session.browser.demo_role !== "admin"
+        ? requestDemoRole(session.browser.demo_role)
+        : rawFetch("/auth/session") as Promise<BrowserSession | null>)
+        .then((result) => {
+          if (!result) throw new ApiError(401);
+          return browserTokens(result);
+        })
+      : (rawFetch("/auth/refresh", {
+        method: "POST",
+        body: { refresh_token: session.refresh_token },
+      }) as unknown as Promise<TokenPair>);
+    const pending = renewal
       .then((pair) => {
-        saveTokens(pair as unknown as TokenPair);
+        if (tokens === session) saveTokens(pair);
       })
       .catch((err) => {
-        clearTokens();
-        onExpiredHandler?.();
+        if (tokens === session && err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          clearTokens();
+          onExpiredHandler?.();
+        }
         throw err;
       })
       .finally(() => {
-        refreshPromise = null;
+        if (refreshPromise === pending) refreshPromise = null;
       });
+    refreshPromise = pending;
   }
   await refreshPromise;
 }
 
 export async function authenticate(
   mode: "login" | "register",
-  body: Record<string, string>,
+  body: Record<string, string | boolean>,
 ): Promise<void> {
   const pair = (await rawFetch(`/auth/${mode}`, { method: "POST", body })) as unknown as TokenPair;
   saveTokens(pair);
+  if (body.remember_me) await restoreBrowserSession();
 }
 
-export async function authenticateWithFirebase(idToken: string): Promise<void> {
-  const pair = (await rawFetch("/auth/firebase", {
+export async function authenticateWithFirebase(idToken: string, remember: boolean): Promise<void> {
+  const pair = (await rawFetch(`/auth/firebase?remember_me=${remember}`, {
     method: "POST",
     token: idToken,
   })) as unknown as TokenPair;
   saveTokens(pair);
+  if (remember) await restoreBrowserSession();
 }
 
-export function logoutApi() {
-  const token = tokens?.access_token;
+export async function logoutApi() {
+  await rawFetch("/auth/logout", { method: "POST" });
   clearTokens();
-  if (token) {
-    void rawFetch("/auth/logout", { method: "POST", token }).catch(() => {});
-  }
 }
 
 export async function apiRequest<T>(
@@ -236,11 +291,21 @@ export async function apiRequest<T>(
   try {
     return (await rawFetch(url, { ...options, token: tokens?.access_token })) as T;
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401 && tokens?.refresh_token) {
+    if (err instanceof ApiError && err.status === 401 && (tokens?.refresh_token || tokens?.browser)) {
       await refreshSession();
       return (await rawFetch(url, { ...options, token: tokens?.access_token })) as T;
     }
     throw err;
+  }
+}
+
+export async function apiList<T>(path: string, orgId: string, signal?: AbortSignal): Promise<T[]> {
+  const rows: T[] = [];
+  const limit = 100;
+  for (let offset = 0; ; offset += limit) {
+    const page = await apiRequest<T[]>(path, { orgId, signal, query: { limit, offset } });
+    rows.push(...page);
+    if (page.length < limit) return rows;
   }
 }
 

@@ -64,6 +64,7 @@ export function StudentPortalPage({
   onSwitchStudio,
   onManageStudios,
   onLogout,
+  topBarAction,
 }: {
   user: User;
   studio: Membership;
@@ -73,6 +74,7 @@ export function StudentPortalPage({
   onSwitchStudio: (orgId: string) => void;
   onManageStudios: () => void;
   onLogout: () => void;
+  topBarAction?: React.ReactNode;
 }) {
   const orgId = studio.organization_id;
 
@@ -363,6 +365,7 @@ export function StudentPortalPage({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {topBarAction}
             <Button variant="ghost" size="sm" onClick={onManageStudios} className="hidden sm:inline-flex">
               <Plus className="h-3.5 w-3.5" />
               Код студии

@@ -4011,6 +4011,7 @@ api.get("/crm/attendance", requireAuth, withOrg(STUDIO_ROLES), (req, res) => {
       booking_status: b.status,
       attendance: b.attendance || null,
       requested_at: b.requested_at,
+      confirmed_at: b.confirmed_at ?? null,
       payment_schedule: ps ? serializePaymentSchedule(ps, req.membership.role) : null,
     });
   }

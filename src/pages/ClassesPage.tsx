@@ -224,6 +224,7 @@ export function ClassesPage({ studio }: { studio: Membership }) {
       const res = await apiRequest<{ blocks: ClassBlock[] }>("/classes/generate-draft", {
         method: "POST",
         orgId: studio.organization_id,
+        query: { atlas_fallback: true },
         body: {
           title: title.trim() || "Практика",
           objective: objective.trim(),
@@ -442,8 +443,10 @@ export function ClassesPage({ studio }: { studio: Membership }) {
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{p.title}</p>
+                        {p.objective ? <p className="mt-1 text-xs leading-relaxed text-ink-muted">{p.objective}</p> : null}
                         <p className="mt-0.5 text-xs text-ink-subtle">
                           {p.is_template ? "Шаблон" : "План"} · v{p.version} · {formatDate(p.updated_at)}
+                          {p.block_count !== undefined ? ` · Блоков: ${p.block_count}` : ""}
                         </p>
                       </div>
                       <span className="font-mono text-xs tabular-nums text-ink-muted shrink-0">

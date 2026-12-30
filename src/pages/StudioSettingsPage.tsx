@@ -1,21 +1,18 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ArrowRight,
-  Check,
-  Copy,
   Database,
   Plus,
   RefreshCw,
   Upload,
   UserPlus,
 } from "lucide-react";
-import { ApiError, apiRequest } from "../lib/api";
+import { ApiError, apiList, apiRequest } from "../lib/api";
 import {
   formatDate,
-  formatDateTime,
   formatInitials,
   formatRubles,
-  ROLE_LABELS,
+  isInstructorRole,
 } from "../lib/format";
 import type {
   BusinessSummary,
@@ -41,19 +38,9 @@ import {
 } from "../components/ui";
 import { CrmWorkspace } from "../components/CrmWorkspace";
 import { MaxBotAdminPanel } from "../components/MaxBotAdminPanel";
+import { StudioAccessPanel } from "../components/StudioAccessPanel";
 
-const COMMON_TIMEZONES = [
-  "Europe/Moscow",
-  "Europe/Kaliningrad",
-  "Asia/Yekaterinburg",
-  "Asia/Novosibirsk",
-  "Asia/Vladivostok",
-  "Europe/Berlin",
-  "Europe/London",
-  "UTC",
-];
-
-type AdminTab = "business" | "payments" | "trainers" | "maxbot" | "llm" | "rag" | "team";
+type AdminTab = "business" | "payments" | "trainers" | "maxbot" | "llm" | "rag" | "access";
 
 const TRAINER_STREAM_BLOCKS = [
   "Сегодня",
@@ -69,14 +56,15 @@ export function StudioSettingsPage({
   user,
   initialTab,
   onOpenTeacherStream,
+  onOwnPasswordChanged,
 }: {
   studio: Membership;
   user: User;
   initialTab?: AdminTab;
   onOpenTeacherStream?: (teacher: { id: string; name: string }) => void;
+  onOwnPasswordChanged: () => void;
 }) {
   const orgId = studio.organization_id;
-  const isOwner = studio.role === "owner";
 
   const [tab, setTab] = useState<AdminTab>(initialTab || "business");
 
@@ -119,12 +107,8 @@ export function StudioSettingsPage({
   const [members, setMembers] = useState<StudioMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
   const [membersError, setMembersError] = useState("");
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"teacher" | "admin">("teacher");
-  const [inviting, setInviting] = useState(false);
-  const [inviteError, setInviteError] = useState("");
-  const [inviteResult, setInviteResult] = useState<{ code: string; expires_at: string; email: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const teachers = members.filter((member) => member.role === "teacher" && member.user.is_active);
+  const instructors = members.filter((member) => isInstructorRole(member.role) && member.user.is_active);
 
   // Settings / LLM / RAG state
   const [settings, setSettings] = useState<StudioSettingsResponse | null>(null);
@@ -133,8 +117,6 @@ export function StudioSettingsPage({
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
 
-  const [timezone, setTimezone] = useState("Europe/Moscow");
-  const [teacherHealthAccess, setTeacherHealthAccess] = useState(true);
   const [llmProvider, setLlmProvider] = useState<"none" | "ollama" | "gemini">("none");
   const [llmModel, setLlmModel] = useState("gemini-2.5-flash");
   const [llmEndpoint, setLlmEndpoint] = useState("");
@@ -179,7 +161,7 @@ export function StudioSettingsPage({
     try {
       const [ps, st] = await Promise.all([
         apiRequest<PaymentSchedule[]>("/payment-schedules", { orgId }),
-        apiRequest<Student[]>("/students", { orgId, query: { limit: 100 } }),
+        apiList<Student>("/students", orgId),
       ]);
       setSchedules(ps);
       setStudents(st);
@@ -214,9 +196,7 @@ export function StudioSettingsPage({
       ]);
       setSettings(data);
       setSources(src);
-      setTimezone(data.config.timezone);
       setSearchBackend(data.config.search_backend);
-      setTeacherHealthAccess(Boolean(data.config.teacher_health_access));
       setLlmProvider(data.config.llm_provider);
       setLlmModel(data.config.llm_model || "gemini-2.5-flash");
       setLlmEndpoint(data.config.llm_endpoint || "");
@@ -255,8 +235,6 @@ export function StudioSettingsPage({
           version: settings.version,
           config: {
             ...settings.config,
-            timezone,
-            teacher_health_access: teacherHealthAccess,
             search_backend: searchBackend,
             rag_chunk_size: Math.max(200, Number(chunkSize) || 900),
             rag_chunk_overlap: Math.max(0, Number(chunkOverlap) || 120),
@@ -417,37 +395,6 @@ export function StudioSettingsPage({
     }
   };
 
-  const handleInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setInviteError("");
-    setInviteResult(null);
-    setInviting(true);
-    try {
-      const res = await apiRequest<{ code: string; expires_at: string }>("/studio/invitations", {
-        method: "POST",
-        orgId,
-        body: { email: inviteEmail.trim(), role: inviteRole },
-      });
-      setInviteResult({ ...res, email: inviteEmail.trim() });
-      setInviteEmail("");
-      setCopied(false);
-    } catch (err) {
-      setInviteError(err instanceof ApiError ? err.message : "Не удалось создать приглашение.");
-    } finally {
-      setInviting(false);
-    }
-  };
-
-  const handleCopyCode = async () => {
-    if (!inviteResult?.code) return;
-    try {
-      await navigator.clipboard.writeText(inviteResult.code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -472,15 +419,30 @@ export function StudioSettingsPage({
             options={[
               { value: "business", label: "Бизнес-сводка" },
               { value: "payments", label: "CRM и платежи", count: schedules.length },
-              { value: "trainers", label: "Для тренеров", count: members.filter((m) => m.role !== "student").length },
+              { value: "trainers", label: "Для тренеров", count: teachers.length },
               { value: "maxbot", label: "MAX-бот ученика" },
               { value: "llm", label: "LLM и модели" },
               { value: "rag", label: "RAG", count: sources.length },
-              { value: "team", label: "Настройки и команда", count: members.length },
+              { value: "access", label: "Доступ" },
             ]}
           />
         </div>
       </div>
+
+      {tab === "access" ? (
+        <StudioAccessPanel
+          key={orgId}
+          orgId={orgId}
+          userId={user.id}
+          students={students}
+          onMembersChanged={() => {
+            void loadMembers();
+            void loadPayments();
+            void loadSummary();
+          }}
+          onOwnPasswordChanged={onOwnPasswordChanged}
+        />
+      ) : null}
 
       {/* BUSINESS SUMMARY */}
       {tab === "business" ? (
@@ -581,6 +543,8 @@ export function StudioSettingsPage({
           members={members}
           schedules={schedules}
           students={students}
+          sources={sources}
+          timezone={settings?.config.timezone || "Europe/Moscow"}
           loading={psLoading}
           error={psError}
           onReload={async () => {
@@ -589,8 +553,10 @@ export function StudioSettingsPage({
           onOpenNewPayment={(defaults) => {
             setNewPsInstructor(defaults?.instructorId || "");
             setNewPsSubPlanId(defaults?.subPlanId || "");
-            if (defaults?.title) setNewPsTitle(defaults.title);
-            if (defaults?.priceRub) setNewPsBase(defaults.priceRub);
+            setNewPsStudent(defaults?.studentId || students[0]?.id || "");
+            setNewPsDueDate(defaults?.dueDate || new Date().toISOString().slice(0, 10));
+            setNewPsTitle(defaults?.title || "");
+            setNewPsBase(defaults?.priceRub || "5600");
             setNewPsOpen(true);
           }}
         />
@@ -609,7 +575,7 @@ export function StudioSettingsPage({
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-ink">Изолированные потоки преподавателей</h2>
                 <span className="font-mono text-xs tabular-nums text-ink-subtle">
-                  {members.filter((m) => m.role !== "student").length}
+                  {teachers.length}
                 </span>
               </div>
               <p className="text-xs text-ink-muted">
@@ -617,13 +583,15 @@ export function StudioSettingsPage({
               </p>
             </div>
 
-            {membersLoading ? (
+            {membersError ? (
+              <div className="p-5"><ErrorBanner message={membersError} onRetry={loadMembers} /></div>
+            ) : membersLoading ? (
               <SkeletonRows count={3} />
+            ) : teachers.length === 0 ? (
+              <EmptyState title="В студии пока нет преподавателей" />
             ) : (
               <div className="divide-y divide-line">
-                {members
-                  .filter((m) => m.role !== "student")
-                  .map((m) => {
+                {teachers.map((m) => {
                     const stats = summary?.instructors.find((ins) => ins.id === m.user.id);
                     return (
                       <div key={m.id} className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-surface-subtle/40">
@@ -634,9 +602,6 @@ export function StudioSettingsPage({
                           <div className="min-w-0 space-y-1">
                             <p className="text-sm font-semibold text-ink truncate">
                               {m.user.full_name}
-                              <span className="ml-2 text-xs font-normal text-ink-subtle">
-                                {m.role === "teacher" ? "Преподаватель" : ROLE_LABELS[m.role]}
-                              </span>
                             </p>
                             <p className="text-xs text-ink-muted truncate">{m.user.email}</p>
                             <p className="text-xs text-ink-subtle font-mono tabular-nums">
@@ -900,126 +865,6 @@ export function StudioSettingsPage({
         </div>
       ) : null}
 
-      {/* TEAM & STUDIO SETTINGS */}
-      {tab === "team" ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] items-start">
-          <div className="space-y-6">
-            <section className="rounded-xl border border-line bg-surface p-6">
-              {savedMsg ? (
-                <div className="mb-4 rounded-lg border border-line bg-accent-soft/60 px-4 py-2.5 text-sm font-medium text-accent-ink">
-                  {savedMsg}
-                </div>
-              ) : null}
-              <form className="grid gap-4 max-w-xl" onSubmit={(e) => void saveConfigPatch(e, "Настройки студии сохранены.")}>
-                <Field label="Часовой пояс студии">
-                  <Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
-                    {COMMON_TIMEZONES.map((tz) => (
-                      <option key={tz} value={tz}>{tz}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <label className="flex items-start gap-3 rounded-lg border border-line bg-canvas/50 p-4 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={teacherHealthAccess}
-                    onChange={(e) => setTeacherHealthAccess(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded accent-[#1f4a3a]"
-                  />
-                  <span className="grid gap-0.5">
-                    <span className="text-sm font-medium text-ink">
-                      Доступ преподавателей к ограничениям практики
-                    </span>
-                    <span className="text-xs text-ink-muted">
-                      Позволяет тренерам видеть обезличенные предупреждения в своём изолированном потоке.
-                    </span>
-                  </span>
-                </label>
-                <div className="pt-1">
-                  <Button type="submit" variant="primary" loading={saving}>
-                    Сохранить настройки студии
-                  </Button>
-                </div>
-              </form>
-            </section>
-
-            <section className="rounded-xl border border-line bg-surface overflow-hidden">
-              <div className="border-b border-line px-6 py-4 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-ink">Команда студии</h2>
-                <span className="font-mono text-xs tabular-nums text-ink-subtle">{members.length}</span>
-              </div>
-              {membersError ? (
-                <div className="p-5"><ErrorBanner message={membersError} onRetry={loadMembers} /></div>
-              ) : membersLoading ? (
-                <SkeletonRows count={3} />
-              ) : (
-                <div className="divide-y divide-line">
-                  {members.map((m) => (
-                    <div key={m.id} className="flex items-center justify-between gap-4 px-6 py-4">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-subtle border border-line text-xs font-semibold text-ink">
-                          {formatInitials(m.user.full_name)}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-ink">
-                            {m.user.full_name}
-                            {m.user.id === user.id ? <span className="ml-2 text-xs font-normal text-ink-subtle">(вы)</span> : null}
-                          </p>
-                          <p className="truncate text-xs text-ink-muted">{m.user.email}</p>
-                        </div>
-                      </div>
-                      <span className="text-xs font-medium text-ink-muted shrink-0">
-                        {m.role === "teacher" ? "Преподаватель (изолированный поток)" : ROLE_LABELS[m.role]}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
-
-          <section className="rounded-xl border border-line bg-surface p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <UserPlus className="h-4 w-4 text-accent-ink" />
-              <h2 className="text-sm font-semibold text-ink">Пригласить сотрудника</h2>
-            </div>
-            {!isOwner ? (
-              <p className="text-sm text-ink-muted">
-                Приглашать преподавателей и администраторов может только владелец студии.
-              </p>
-            ) : (
-              <form className="grid gap-4" onSubmit={handleInvite}>
-                <Field label="Email сотрудника">
-                  <Input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="teacher@studio.ru" />
-                </Field>
-                <Field label="Роль">
-                  <Select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as "teacher" | "admin")}>
-                    <option value="teacher">Преподаватель (свой поток)</option>
-                    <option value="admin">Администратор</option>
-                  </Select>
-                </Field>
-                {inviteError ? <ErrorBanner message={inviteError} /> : null}
-                <Button type="submit" variant="primary" loading={inviting}>
-                  Сгенерировать код
-                </Button>
-              </form>
-            )}
-            {inviteResult ? (
-              <div className="rounded-lg border border-line bg-accent-soft/50 p-4 space-y-2.5">
-                <p className="text-xs font-medium text-accent-ink">Код для {inviteResult.email}</p>
-                <p className="font-mono text-xs break-all text-ink bg-surface border border-line rounded-md px-3 py-2">{inviteResult.code}</p>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-ink-subtle">До {formatDateTime(inviteResult.expires_at)}</span>
-                  <Button variant="secondary" size="sm" onClick={handleCopyCode}>
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copied ? "Скопировано" : "Копировать"}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </section>
-        </div>
-      ) : null}
-
       {/* Modals */}
       <Modal open={newPsOpen} title="Новый график платежей" onClose={() => setNewPsOpen(false)}>
         <form className="grid gap-4" onSubmit={handleCreatePaymentSchedule}>
@@ -1028,6 +873,12 @@ export function StudioSettingsPage({
               {students.map((st) => (
                 <option key={st.id} value={st.id}>{st.full_name}</option>
               ))}
+            </Select>
+          </Field>
+          <Field label="Преподаватель">
+            <Select value={newPsInstructor} onChange={(e) => setNewPsInstructor(e.target.value)}>
+              <option value="">Общий поток</option>
+              {instructors.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.full_name}</option>)}
             </Select>
           </Field>
           <Field label="Название абонемента">

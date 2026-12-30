@@ -1,0 +1,274 @@
+[
+  {
+    "id": "11111111-1111-4111-8111-111111111101",
+    "title": "Тадасана (Поза горы)",
+    "group": "standing",
+    "intensity": "low",
+    "tags": [
+      "standing",
+      "balance",
+      "spine"
+    ],
+    "kind": "asana",
+    "level": "beginner",
+    "english_name": "Mountain Pose",
+    "sanskrit_name": "Tadasana",
+    "technique": "Стопы на ширине таза или вместе, вес распределён равномерно по трём точкам опоры. Макушка тянется вверх, грудная клетка раскрыта, плечи мягко опущены.",
+    "props": []
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111102",
+    "title": "Вирабхадрасана II (Воин II)",
+    "group": "standing",
+    "intensity": "moderate",
+    "tags": [
+      "standing",
+      "knees",
+      "hips",
+      "strength"
+    ],
+    "kind": "asana",
+    "level": "beginner",
+    "english_name": "Warrior II",
+    "sanskrit_name": "Virabhadrasana II",
+    "technique": "Широкая стойка, переднее колено строго над пяткой и направлено ко второму пальцу стопы. Таз раскрыт в сторону, взгляд поверх передней ладони.",
+    "props": [
+      "Блок"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111103",
+    "title": "Уткатасана (Поза стула)",
+    "group": "standing",
+    "intensity": "high",
+    "tags": [
+      "standing",
+      "knees",
+      "strength",
+      "cardio"
+    ],
+    "kind": "asana",
+    "level": "intermediate",
+    "english_name": "Chair Pose",
+    "sanskrit_name": "Utkatasana",
+    "technique": "Сгибаем колени и уводим таз назад, сохраняя вес в пятках и нейтральный изгиб поясницы. Руки вытянуты вверх на линии ушей.",
+    "props": [
+      "Блок между бедрами"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111110",
+    "title": "Врикшасана (Поза дерева)",
+    "group": "standing",
+    "intensity": "low",
+    "tags": [
+      "standing",
+      "balance",
+      "hips"
+    ],
+    "kind": "asana",
+    "level": "beginner",
+    "english_name": "Tree Pose",
+    "sanskrit_name": "Vrksasana",
+    "technique": "Опорная нога вытянута, стопа второй ноги на щиколотке или внутренней поверхности бедра (не на колене). Взгляд в неподвижную точку перед собой.",
+    "props": [
+      "Стена при необходимости"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "title": "Триконасана (Поза треугольника)",
+    "group": "standing",
+    "intensity": "moderate",
+    "tags": [
+      "standing",
+      "hamstrings",
+      "spine",
+      "hips"
+    ],
+    "kind": "asana",
+    "level": "beginner",
+    "english_name": "Triangle Pose",
+    "sanskrit_name": "Trikonasana",
+    "technique": "Прямые ноги, вытягиваем оба бока равномерно, нижняя ладонь на голени или блоке. Грудная клетка раскрыта, шея нейтральна.",
+    "props": [
+      "Блок"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111104",
+    "title": "Баласана (Поза ребёнка)",
+    "group": "restorative",
+    "intensity": "low",
+    "tags": [
+      "restorative",
+      "hips",
+      "knees",
+      "back"
+    ],
+    "kind": "relaxation",
+    "level": "beginner",
+    "english_name": "Child's Pose",
+    "sanskrit_name": "Balasana",
+    "technique": "Таз опущен к пяткам, лоб на коврике или на блоке. Дыхание мягкое и широкое в задние рёбра и поясницу.",
+    "props": [
+      "Болстер",
+      "Одеяло"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111105",
+    "title": "Шавасана",
+    "group": "restorative",
+    "intensity": "low",
+    "tags": [
+      "relaxation",
+      "restorative"
+    ],
+    "kind": "relaxation",
+    "level": "beginner",
+    "english_name": "Corpse Pose",
+    "sanskrit_name": "Savasana",
+    "technique": "Лёжа на спине, стопы естественно разведены, ладони раскрыты вверх. Полное отпускание мышечного и ментального напряжения.",
+    "props": [
+      "Одеяло",
+      "Валик под колени"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111112",
+    "title": "Випарита Карани у стены",
+    "group": "restorative",
+    "intensity": "low",
+    "tags": [
+      "restorative",
+      "inversion",
+      "back"
+    ],
+    "kind": "relaxation",
+    "level": "beginner",
+    "english_name": "Legs Up the Wall",
+    "sanskrit_name": "Viparita Karani",
+    "technique": "Таз близко к стене или на мягком болстере, ноги спокойно вытянуты вверх. Восстанавливает венозный отток и успокаивает нервную систему.",
+    "props": [
+      "Болстер",
+      "Одеяло"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111106",
+    "title": "Диафрагмальное дыхание",
+    "group": "breath",
+    "intensity": "low",
+    "tags": [
+      "breath",
+      "calm"
+    ],
+    "kind": "breathing",
+    "level": "beginner",
+    "english_name": "Diaphragmatic Breathing",
+    "sanskrit_name": "Dirga Pranayama",
+    "technique": "Спокойный вдох через нос с мягким расширением живота и нижних рёбер, ровный удлинённый выдох без напряжения горла.",
+    "props": [
+      "Подушка для сидения"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111113",
+    "title": "Нади Шодхана",
+    "group": "breath",
+    "intensity": "low",
+    "tags": [
+      "breath",
+      "calm",
+      "balance"
+    ],
+    "kind": "breathing",
+    "level": "intermediate",
+    "english_name": "Alternate Nostril Breathing",
+    "sanskrit_name": "Nadi Shodhana",
+    "technique": "Попеременное мягкое дыхание через левую и правую ноздри в ровном ритме без форсирования и задержек на первом этапе.",
+    "props": [
+      "Блок",
+      "Одеяло"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111107",
+    "title": "Наблюдение за дыханием",
+    "group": "meditation",
+    "intensity": "low",
+    "tags": [
+      "meditation",
+      "calm"
+    ],
+    "kind": "meditation",
+    "level": "beginner",
+    "english_name": "Breath Awareness",
+    "sanskrit_name": "Anapana",
+    "technique": "Удобное положение сидя с прямой спиной. Мягко отслеживаем естественный вдох и выдох, возвращая внимание при отвлечении.",
+    "props": [
+      "Блок",
+      "Одеяло"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111108",
+    "title": "Адхо Мукха Шванасана (Собака мордой вниз)",
+    "group": "inversion",
+    "intensity": "moderate",
+    "tags": [
+      "inversion",
+      "wrists",
+      "shoulders",
+      "hamstrings"
+    ],
+    "kind": "asana",
+    "level": "beginner",
+    "english_name": "Downward-Facing Dog",
+    "sanskrit_name": "Adho Mukha Svanasana",
+    "technique": "Плотно отталкиваемся всей ладонью, вытягиваем спину от запястий до седалищных костей. Колени можно слегка согнуть для длины поясницы.",
+    "props": [
+      "Блоки"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111109",
+    "title": "Марджариасана — Битиласана (Кошка — Корова)",
+    "group": "inversion",
+    "intensity": "low",
+    "tags": [
+      "spine",
+      "wrists",
+      "gentle"
+    ],
+    "kind": "asana",
+    "level": "beginner",
+    "english_name": "Cat-Cow",
+    "sanskrit_name": "Marjaryasana-Bitilasana",
+    "technique": "Плавное сгибание и разгибание позвоночника на вдохе и выдохе в ритме спокойного дыхания.",
+    "props": [
+      "Одеяло под колени"
+    ]
+  },
+  {
+    "id": "11111111-1111-4111-8111-111111111114",
+    "title": "Уттхита Паршваконасана (Боковой угол)",
+    "group": "standing",
+    "intensity": "high",
+    "tags": [
+      "standing",
+      "hips",
+      "shoulders",
+      "strength"
+    ],
+    "kind": "asana",
+    "level": "advanced",
+    "english_name": "Extended Side Angle",
+    "sanskrit_name": "Utthita Parsvakonasana",
+    "technique": "Глубокий выпад, одна прямая линия от внешней стопы до кончиков пальцев верхней руки. Плечи отведены от ушей.",
+    "props": [
+      "Блок"
+    ]
+  }
+]

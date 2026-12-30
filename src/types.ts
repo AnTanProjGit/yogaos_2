@@ -274,6 +274,7 @@ export interface AttendanceRow {
   booking_status: "confirmed" | "waitlisted" | "cancelled";
   attendance: "present" | "absent" | null;
   requested_at: string;
+  confirmed_at: string | null;
   payment_schedule: PaymentSchedule | null;
 }
 

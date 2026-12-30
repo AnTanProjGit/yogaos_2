@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { ArrowRight, ArrowUpRight, BookOpen, Calendar, Layers, Plus, Sparkles, UserPlus } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpen, Calendar, Layers, Sparkles, UserPlus } from "lucide-react";
 import heroImage from "../assets/images/yoga_studio_hero_1798465995966.jpg";
 import { apiRequest } from "../lib/api";
-import { formatDate, formatInitials, formatTime, isAdminRole, todayIsoDate } from "../lib/format";
-import type { AppSection, Membership, SchedulePage, Student, StudioOverview, User } from "../types";
+import { formatDate, formatTime, isAdminRole, todayIsoDate } from "../lib/format";
+import type { AppSection, Membership, SchedulePage, StudioOverview, User } from "../types";
 import { Button, ErrorBanner, SkeletonRows } from "../components/ui";
 
 export function TodayPage({
@@ -11,17 +11,14 @@ export function TodayPage({
   studio,
   onNavigate,
   onOpenSchedule,
-  onOpenStudent,
 }: {
   user: User;
   studio: Membership;
   onNavigate: (section: AppSection) => void;
   onOpenSchedule: (scheduleId: string) => void;
-  onOpenStudent: (studentId: string) => void;
 }) {
   const [overview, setOverview] = useState<StudioOverview | null>(null);
   const [schedules, setSchedules] = useState<SchedulePage | null>(null);
-  const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const isAdmin = isAdminRole(studio.role);
@@ -30,20 +27,15 @@ export function TodayPage({
     setLoading(true);
     setError("");
     try {
-      const [ov, sch, st] = await Promise.all([
+      const [ov, sch] = await Promise.all([
         apiRequest<StudioOverview>("/studio/overview", { orgId: studio.organization_id }),
         apiRequest<SchedulePage>("/schedules", {
           orgId: studio.organization_id,
           query: { start: todayIsoDate(), days: 7, limit: 5 },
         }),
-        apiRequest<Student[]>("/students", {
-          orgId: studio.organization_id,
-          query: { limit: 5 },
-        }),
       ]);
       setOverview(ov);
       setSchedules(sch);
-      setStudents(st);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить обзор студии.");
     } finally {
@@ -207,82 +199,40 @@ export function TodayPage({
           )}
         </section>
 
-        {/* Right column: Recent students + quick actions */}
-        <div className="space-y-6">
-          <section className="rounded-xl border border-line bg-surface">
-            <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
-              <h2 className="text-sm font-semibold text-ink">Последние ученики</h2>
-              <button
-                type="button"
-                onClick={() => onNavigate("students")}
-                className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline underline-offset-4 cursor-pointer"
-              >
-                Все
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            {loading ? (
-              <SkeletonRows count={4} />
-            ) : (
-              <div className="divide-y divide-line">
-                {students.map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => onOpenStudent(st.id)}
-                    className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-surface-subtle cursor-pointer last:rounded-b-xl"
-                  >
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-ink">
-                      {formatInitials(st.full_name)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-ink">{st.full_name}</p>
-                      <p className="truncate text-xs text-ink-subtle">
-                        {st.anonymized_at ? "Обезличен" : st.is_active ? "Активен" : "В архиве"}
-                        {st.email ? ` · ${st.email}` : ""}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-line bg-surface">
-            <div className="border-b border-line px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-ink">Быстрые действия</h2>
-            </div>
-            <div className="divide-y divide-line">
-              {[
-                ...(isAdmin
-                  ? [
-                      { label: "Добавить ученика", hint: "Новая карточка и ограничения", icon: UserPlus, target: "students" as AppSection },
-                      { label: "Собрать план занятия", hint: "Конструктор или авточерновик", icon: Layers, target: "classes" as AppSection },
-                      { label: "Поставить в расписание", hint: "Разово или серией до 12 недель", icon: Calendar, target: "schedule" as AppSection },
-                    ]
-                  : []),
-                { label: "Пополнить библиотеку", hint: "Конспект, PDF или заметка", icon: BookOpen, target: "library" as AppSection },
-              ].map((action) => {
-                const Icon = action.icon;
-                return (
-                  <button
-                    key={action.label}
-                    type="button"
-                    onClick={() => onNavigate(action.target)}
-                    className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-surface-subtle cursor-pointer last:rounded-b-xl"
-                  >
-                    <Icon className="h-4 w-4 shrink-0 text-accent-ink" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-ink">{action.label}</span>
-                      <span className="block text-xs text-ink-subtle">{action.hint}</span>
-                    </span>
-                    <ArrowUpRight className="h-4 w-4 shrink-0 text-ink-subtle" />
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        </div>
+        <section className="rounded-xl border border-line bg-surface">
+          <div className="border-b border-line px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-ink">Быстрые действия</h2>
+          </div>
+          <div className="divide-y divide-line">
+            {[
+              ...(isAdmin
+                ? [
+                    { label: "Добавить ученика", hint: "Новая карточка и ограничения", icon: UserPlus, target: "students" as AppSection },
+                    { label: "Собрать план занятия", hint: "Конструктор или авточерновик", icon: Layers, target: "classes" as AppSection },
+                    { label: "Поставить в расписание", hint: "Разово или серией до 12 недель", icon: Calendar, target: "schedule" as AppSection },
+                  ]
+                : []),
+              { label: "Пополнить библиотеку", hint: "Конспект, PDF или заметка", icon: BookOpen, target: "library" as AppSection },
+            ].map((action) => {
+              const Icon = action.icon;
+              return (
+                <button
+                  key={action.label}
+                  type="button"
+                  onClick={() => onNavigate(action.target)}
+                  className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-surface-subtle cursor-pointer last:rounded-b-xl"
+                >
+                  <Icon className="h-4 w-4 shrink-0 text-accent-ink" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-ink">{action.label}</span>
+                    <span className="block text-xs text-ink-subtle">{action.hint}</span>
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-ink-subtle" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
     </div>
   );
