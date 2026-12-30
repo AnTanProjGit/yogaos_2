@@ -4,16 +4,16 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
-from sqlalchemy import delete, select, update
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, StringConstraints
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
 from app.api.password_recovery import RecoveryLink, issue_recovery_link, recovery_origin
-from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.security import hash_password, is_local_development
+from app.core.security import EXTERNAL_PASSWORD, hash_password
 from app.dependencies import ADMIN_ROLES, StudioAccess, admin_access
 from app.models import Membership, Role, Schedule, Student, StudioInvitation, User
 from app.schemas import MemberRead, UserRead
@@ -25,6 +25,7 @@ router = APIRouter(prefix="/organizations/{organization_id}/members")
 
 class MemberAccessRead(MemberRead):
     allowed_roles: list[Role]
+    full_access: bool
     can_reset_password: bool
     can_revoke_access: bool
     student_id: uuid.UUID | None
@@ -43,59 +44,51 @@ class PasswordReset(BaseModel):
 
 class MemberProfileUpdate(BaseModel):
     full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+    email: EmailStr | None = None
 
 
-def local_access_admin(request: Request, actor: User) -> bool:
-    settings = get_settings()
-    configured_email = settings.development_access_admin_email
-    return bool(configured_email and configured_email.casefold() == actor.email.casefold() and is_local_development(request))
-
-
-def manage_role(actor_role: Role | None, target_role: Role, development_admin: bool) -> bool:
-    return (
-        actor_role == Role.owner
-        or (actor_role == Role.admin and (development_admin or target_role not in ADMIN_ROLES))
+def manage_role(actor: Membership | None, target_role: Role) -> bool:
+    return actor is not None and (
+        actor.manages_team or (actor.role == Role.admin and target_role not in ADMIN_ROLES)
     )
 
 
-def can_reset_password(actor: Membership, target: Membership, target_roles, actor_roles, development_admin):
+def can_reset_password(actor: Membership, target: Membership, target_memberships, actor_memberships):
     return actor.user_id == target.user_id or all(
-        manage_role(actor_roles.get(org_id), role, development_admin) for org_id, role in target_roles
+        manage_role(actor_memberships.get(org_id), membership.role)
+        for org_id, membership in target_memberships.items()
     )
 
 
-async def membership_roles(db: AsyncSession, user_ids: set[uuid.UUID]):
-    roles = defaultdict(list)
-    rows = await db.execute(select(Membership.user_id, Membership.organization_id, Membership.role).where(
-        Membership.user_id.in_(user_ids),
-    ))
-    for user_id, org_id, role in rows:
-        roles[user_id].append((org_id, role))
-    return roles
+async def account_memberships(db: AsyncSession, user_ids: set[uuid.UUID]):
+    memberships = defaultdict(dict)
+    rows = await db.scalars(select(Membership).where(Membership.user_id.in_(user_ids)))
+    for member in rows:
+        memberships[member.user_id][member.organization_id] = member
+    return memberships
 
 
-def allowed_roles(actor: Membership, target: Membership, owner_count: int, development_admin: bool) -> list[Role]:
-    if actor.user_id == target.user_id or not manage_role(actor.role, target.role, development_admin):
+def allowed_roles(actor: Membership, target: Membership, owner_count: int) -> list[Role]:
+    if actor.user_id == target.user_id or not manage_role(actor, target.role):
         return []
     if target.role == Role.owner and owner_count <= 1:
         return []
-    if actor.role == Role.owner or development_admin:
+    if actor.manages_team:
         return list(Role)
     return [Role.teacher, Role.student]
 
 
 @router.get("/access", response_model=list[MemberAccessRead])
 async def list_member_access(
-    request: Request, access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
+    access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
 ):
     org, actor = access
     members = (await db.scalars(
         select(Membership).join(User).options(selectinload(Membership.user))
         .where(Membership.organization_id == org.id).order_by(User.full_name, Membership.id)
     )).all()
-    development_admin = local_access_admin(request, await db.get(User, actor.user_id))
-    roles = await membership_roles(db, {member.user_id for member in members})
-    actor_roles = dict(roles[actor.user_id])
+    roles = await account_memberships(db, {member.user_id for member in members})
+    actor_memberships = roles[actor.user_id]
     links = dict((await db.execute(
         select(Student.user_id, Student.id).where(
             Student.organization_id == org.id, Student.user_id.is_not(None), Student.is_active,
@@ -105,11 +98,11 @@ async def list_member_access(
     owner_count = sum(member.role == Role.owner for member in members)
     result = []
     for member in members:
-        choices = allowed_roles(actor, member, owner_count, development_admin)
+        choices = allowed_roles(actor, member, owner_count)
         result.append(MemberAccessRead(
-            id=member.id, user=UserRead.model_validate(member.user), role=member.role,
+            id=member.id, user=UserRead.model_validate(member.user), role=member.role, full_access=member.full_access,
             allowed_roles=choices, can_revoke_access=bool(choices), student_id=links.get(member.user_id),
-            can_reset_password=can_reset_password(actor, member, roles[member.user_id], actor_roles, development_admin),
+            can_reset_password=can_reset_password(actor, member, roles[member.user_id], actor_memberships),
         ))
     return result
 
@@ -129,22 +122,21 @@ async def lock_member(db: AsyncSession, access: StudioAccess, member_id: uuid.UU
     return target, user
 
 
-async def changeable_roles(db, actor, target, request):
-    development_admin = local_access_admin(request, await db.get(User, actor.user_id))
+async def changeable_roles(db, actor, target):
     owners = (await db.scalars(select(Membership.id).where(
         Membership.organization_id == actor.organization_id, Membership.role == Role.owner,
     ).limit(2))).all()
-    return allowed_roles(actor, target, len(owners), development_admin)
+    return allowed_roles(actor, target, len(owners))
 
 
 @router.patch("/{member_id}/role", status_code=204)
 async def change_role(
-    member_id: uuid.UUID, payload: MemberRoleUpdate, request: Request,
+    member_id: uuid.UUID, payload: MemberRoleUpdate,
     access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
 ):
     org, actor = access
     target, user = await lock_member(db, access, member_id)
-    if payload.role not in await changeable_roles(db, actor, target, request):
+    if payload.role not in await changeable_roles(db, actor, target):
         raise HTTPException(403, "Member role cannot be changed")
     if target.role != payload.role and not user.is_active:
         raise HTTPException(409, "Account is inactive")
@@ -167,6 +159,8 @@ async def change_role(
         linked.user_id = user.id
     if payload.role != Role.student and linked is not None:
         linked.user_id = None
+    if target.role != payload.role:
+        target.full_access = False
     target.role = payload.role
     await db.commit()
     return Response(status_code=204)
@@ -174,14 +168,13 @@ async def change_role(
 
 @router.put("/{member_id}/password", status_code=204)
 async def reset_password(
-    member_id: uuid.UUID, payload: PasswordReset, request: Request,
+    member_id: uuid.UUID, payload: PasswordReset,
     access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
 ):
     _, actor = access
     target, user = await lock_member(db, access, member_id)
-    development_admin = local_access_admin(request, await db.get(User, actor.user_id))
-    roles = await membership_roles(db, {actor.user_id, target.user_id})
-    if not can_reset_password(actor, target, roles[target.user_id], dict(roles[actor.user_id]), development_admin):
+    roles = await account_memberships(db, {actor.user_id, target.user_id})
+    if not can_reset_password(actor, target, roles[target.user_id], roles[actor.user_id]):
         raise HTTPException(403, "Member password cannot be changed")
     user.password_hash = await run_in_threadpool(hash_password, payload.password.get_secret_value())
     user.auth_version += 1
@@ -196,9 +189,8 @@ async def member_recovery_link(
 ):
     _, actor = access
     target, user = await lock_member(db, access, member_id)
-    development_admin = local_access_admin(request, await db.get(User, actor.user_id))
-    roles = await membership_roles(db, {actor.user_id, target.user_id})
-    if not can_reset_password(actor, target, roles[target.user_id], dict(roles[actor.user_id]), development_admin):
+    roles = await account_memberships(db, {actor.user_id, target.user_id})
+    if not can_reset_password(actor, target, roles[target.user_id], roles[actor.user_id]):
         raise HTTPException(403, "Member password cannot be changed")
     if not user.is_active:
         raise HTTPException(409, "Account is inactive")
@@ -209,32 +201,48 @@ async def member_recovery_link(
 
 @router.patch("/{member_id}/profile", response_model=UserRead)
 async def update_member_profile(
-    member_id: uuid.UUID, payload: MemberProfileUpdate, request: Request,
+    member_id: uuid.UUID, payload: MemberProfileUpdate,
     access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
 ):
     _, actor = access
     target, user = await lock_member(db, access, member_id)
-    development_admin = local_access_admin(request, await db.get(User, actor.user_id))
-    roles = await membership_roles(db, {actor.user_id, target.user_id})
-    if not can_reset_password(actor, target, roles[target.user_id], dict(roles[actor.user_id]), development_admin):
+    roles = await account_memberships(db, {actor.user_id, target.user_id})
+    if not can_reset_password(actor, target, roles[target.user_id], roles[actor.user_id]):
         raise HTTPException(403, "Member profile cannot be changed")
+    if payload.email is not None and payload.email.casefold() != user.email.casefold():
+        if target.user_id == actor.user_id:
+            raise HTTPException(403, "Use a separate administrator to change your email")
+        new_email = payload.email.casefold()
+        if await db.scalar(select(User.id).where(func.lower(User.email) == new_email)):
+            raise HTTPException(409, "Email is already registered")
+        await db.execute(update(Student).where(
+            Student.user_id == user.id, func.lower(Student.email) == user.email.casefold(),
+        ).values(email=new_email))
+        user.email = new_email
+        user.password_hash = EXTERNAL_PASSWORD
+        user.firebase_uid = None
+        user.auth_version += 1
     user.full_name = payload.full_name
-    await db.execute(update(Schedule).where(
-        Schedule.instructor_id == user.id, Schedule.starts_at >= datetime.now(UTC),
-        Schedule.organization_id.in_([org_id for org_id, _ in roles[user.id]]),
-    ).values(instructor_name=payload.full_name))
-    await db.commit()
+    try:
+        await db.execute(update(Schedule).where(
+            Schedule.instructor_id == user.id, Schedule.starts_at >= datetime.now(UTC),
+            Schedule.organization_id.in_(list(roles[user.id])),
+        ).values(instructor_name=payload.full_name))
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(409, "Email is already registered") from exc
     return user
 
 
 @router.delete("/{member_id}", status_code=204)
 async def revoke_member_access(
-    member_id: uuid.UUID, request: Request,
+    member_id: uuid.UUID,
     access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
 ):
     org, actor = access
     target, user = await lock_member(db, access, member_id)
-    if not await changeable_roles(db, actor, target, request):
+    if not await changeable_roles(db, actor, target):
         raise HTTPException(403, "Member access cannot be revoked")
     student = await db.scalar(select(Student).where(
         Student.organization_id == org.id, Student.user_id == user.id,

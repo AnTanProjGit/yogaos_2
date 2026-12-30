@@ -435,6 +435,7 @@ export function StudioSettingsPage({
           orgId={orgId}
           userId={user.id}
           students={students}
+          onOpenTeacherStream={onOpenTeacherStream}
           onMembersChanged={() => {
             void loadMembers();
             void loadPayments();

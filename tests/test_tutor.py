@@ -1233,10 +1233,10 @@ async def test_react_student_portal_booking_publication_and_payment(tutor_api):
     assert (await client.get("studio/max-bot-settings", headers=owner, params=scope)).json()["preview"]["approved_sources_count"] == 1
     assert (await client.post(f"student/schedules/{schedule_id}/book", headers=learner, params=scope)).status_code == 403
 
-async def test_member_access_changes_roles_and_revokes_password_sessions(tutor_api, monkeypatch):
+async def test_member_access_changes_roles_and_revokes_password_sessions(tutor_api):
     client, connection = tutor_api
     _, owner = await register(client, "Owner")
-    admin_credentials, administrator = await register(client, "Administrator")
+    _, administrator = await register(client, "Administrator")
     member_credentials, member = await register(client, "Teacher")
     _, outsider = await register(client, "Outsider")
     studio = await create_studio(client, owner)
@@ -1292,72 +1292,108 @@ async def test_member_access_changes_roles_and_revokes_password_sessions(tutor_a
     owner_studio = await create_studio(client, current_headers)
     assert owner_studio != studio
     assert (await client.put(password_path, headers=owner, json={"password": "unrelated-studio-password"})).status_code == 403
-    settings = get_settings()
-    monkeypatch.setattr(settings, "environment", "development")
-    monkeypatch.setattr(settings, "development_access_admin_email", admin_credentials["email"])
-    dev_admin = {**administrator, "Host": "localhost:8000"}
-    dev_listing = await client.get(f"{base}/access", headers=dev_admin)
-    assert next(row for row in dev_listing.json() if row["role"] == "owner")["can_reset_password"]
-    assert (await client.put(password_path, headers=dev_admin, json={"password": "unrelated-studio-password"})).status_code == 403
-    assert (await client.patch(f"{base}/{rows['owner']['id']}/role", headers=dev_admin, json={"role": "admin"})).status_code == 403
-    assert (await client.patch(f"{base}/{teacher_id}/role", headers=dev_admin, json={"role": "admin"})).status_code == 204
+    await connection.execute(update(Membership).where(Membership.id == uuid.UUID(admin_id)).values(full_access=True))
+    full_listing = await client.get(f"{base}/access", headers=administrator)
+    assert next(row for row in full_listing.json() if row["role"] == "admin")["full_access"]
+    assert next(row for row in full_listing.json() if row["role"] == "owner")["can_reset_password"]
+    assert (await client.post("studio/invitations", headers=administrator, params={"organization_id": studio}, json={
+        "email": "new-trainer@example.com", "role": "teacher",
+    })).status_code == 201
+    assert (await client.put(password_path, headers=administrator, json={"password": "unrelated-studio-password"})).status_code == 403
+    assert (await client.patch(f"{base}/{rows['owner']['id']}/role", headers=administrator, json={"role": "admin"})).status_code == 403
+    assert (await client.patch(f"{base}/{teacher_id}/role", headers=administrator, json={"role": "admin"})).status_code == 204
 
     student = await client.post("students", headers=owner, params={"organization_id": studio}, json={
         "full_name": "Ученик", "email": member_credentials["email"],
     })
-    assert (await client.patch(f"{base}/{teacher_id}/role", headers=dev_admin, json={
+    assert (await client.patch(f"{base}/{teacher_id}/role", headers=administrator, json={
         "role": "student", "student_id": student.json()["id"],
     })).status_code == 204
     assert (await client.get("student/portal", headers=current_headers, params={"organization_id": studio})).status_code == 200
-    assert (await client.delete(f"{base}/{teacher_id}", headers=dev_admin)).status_code == 204
+    assert (await client.delete(f"{base}/{teacher_id}", headers=administrator)).status_code == 204
     organizations = await client.get("me/organizations", headers=current_headers)
     assert [entry["organization_id"] for entry in organizations.json()] == [owner_studio]
     card = await client.get(f"students/{student.json()['id']}", headers=owner, params={"organization_id": studio})
     assert card.json()["account_linked"] is False
 
-async def test_remembered_session_and_demo_roles_use_one_login(tutor_api, monkeypatch):
-    from app.core.demo import DEMO_STUDIO_ID
-    from app.models import Organization
+async def test_remembered_session_is_bound_to_the_signed_in_account(tutor_api):
+    from app.core.browser_sessions import digest_secret
+    from app.core.security import create_token
+    from app.models import BrowserSession, User
 
     client, connection = tutor_api
-    client.headers["Host"] = "localhost:8000"
-    owner_credentials, owner = await register(client, "Developer")
-    _, member = await register(client, "OtherMember")
-    demo_student = await client.post("auth/register", json={
-        "email": "maria@example.com", "password": "unshared-student-password", "full_name": "Демо ученик",
-    })
-    assert demo_student.status_code == 201
-    learner = {"Authorization": f"Bearer {demo_student.json()['access_token']}"}
-    await connection.execute(insert(Organization).values(
-        id=DEMO_STUDIO_ID, name="Демо", slug="tihiy-sad-demo",
-    ))
-    for headers, role in [(owner, Role.admin), (learner, Role.student)]:
-        user_id = (await client.get("me", headers=headers)).json()["id"]
-        await connection.execute(insert(Membership).values(
-            organization_id=DEMO_STUDIO_ID, user_id=uuid.UUID(user_id), role=role,
-        ))
-
-    settings = get_settings()
-    monkeypatch.setattr(settings, "environment", "development")
-    monkeypatch.setattr(settings, "development_access_admin_email", owner_credentials["email"])
-    logged_in = await client.post("auth/login", json={**owner_credentials, "remember_me": True})
+    credentials, _ = await register(client, "Administrator")
+    member_credentials, _ = await register(client, "Trainer")
+    logged_in = await client.post("auth/login", json={**credentials, "remember_me": True})
     assert logged_in.status_code == 200 and "HttpOnly" in logged_in.headers["set-cookie"]
-    assert client.cookies.get("yogaos_session")
     browser = await client.get("auth/session")
     assert browser.status_code == 200, browser.text
-    assert browser.json()["demo_roles"] == ["admin", "student"]
-    swapped = await client.put("auth/demo-role", json={"role": "student"})
-    assert swapped.status_code == 200
-    demo_auth = {"Authorization": f"Bearer {swapped.json()['access_token']}"}
-    assert (await client.get("me", headers=demo_auth)).json()["email"] == "maria@example.com"
-    assert (await client.get("auth/session")).json()["demo_role"] == "admin"
-    assert (await client.put("auth/demo-role", headers={"Origin": "http://example.org"}, json={"role": "student"})).status_code == 403
+    assert set(browser.json()) == {"access_token"}
+    browser_auth = {"Authorization": f"Bearer {browser.json()['access_token']}"}
+    assert (await client.get("me", headers=browser_auth)).json()["email"] == credentials["email"]
+    assert (await client.put("auth/demo-role", json={"role": "teacher"})).status_code == 404
+
+    sessions = async_sessionmaker(connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
+    async with sessions() as db:
+        other = await db.scalar(select(User).where(User.email == member_credentials["email"]))
+        session_id = await db.scalar(select(BrowserSession.id).where(
+            BrowserSession.cookie_digest == digest_secret(client.cookies["yogaos_session"]),
+        ))
+        mismatched = create_token(other, "access", timedelta(minutes=5), session_id)
+    assert (await client.get("me", headers={"Authorization": f"Bearer {mismatched}"})).status_code == 401
     assert (await client.post("auth/logout")).status_code == 204
     assert (await client.get("auth/session")).status_code == 204
-    assert (await client.get("me", headers=demo_auth)).status_code == 401
-    assert (await client.post("auth/session/remember", headers=member)).status_code == 200
-    assert (await client.get("auth/session")).json()["demo_roles"] == []
-    assert (await client.put("auth/demo-role", headers=member, json={"role": "student"})).status_code == 403
+    assert (await client.get("me", headers=browser_auth)).status_code == 401
+
+
+async def test_bootstrap_studio_uses_existing_accounts_and_records(tutor_api, monkeypatch):
+    from app import bootstrap_studio as bootstrap
+    from app.core.security import hash_password
+    from app.models import Organization, User
+
+    client, connection = tutor_api
+    admin_credentials, administrator = await register(client, "Administrator")
+    monkeypatch.setattr(bootstrap, "SessionLocal", async_sessionmaker(
+        connection, expire_on_commit=False, join_transaction_mode="create_savepoint",
+    ))
+    def unexpected_password():
+        pytest.fail("The existing password should be preserved")
+    monkeypatch.setattr(bootstrap, "read_password", unexpected_password)
+    await bootstrap.prepare_studio(admin_credentials["email"], bootstrap.DEFAULT_STUDIO_SLUG, initialize=True)
+    scope = {"organization_id": str(bootstrap.DEFAULT_STUDIO_ID)}
+    base = f"organizations/{bootstrap.DEFAULT_STUDIO_ID}/members"
+    students = (await client.get("students", headers=administrator, params=scope)).json()
+    assert len(students) == 6 and all(not row["account_linked"] for row in students)
+    access = await client.get(f"{base}/access", headers=administrator)
+    rows = {row["role"]: row for row in access.json()}
+    assert set(rows) == {"owner", "admin", "teacher"}
+    assert rows["admin"]["full_access"] and rows["owner"]["can_reset_password"]
+
+    await connection.execute(update(Organization).where(Organization.id == bootstrap.DEFAULT_STUDIO_ID).values(
+        slug=bootstrap.LEGACY_STUDIO_SLUG, name="Тихий сад · Демо",
+    ))
+    await connection.execute(update(User).where(User.id == uuid.UUID(rows["owner"]["user"]["id"])).values(
+        email="anna@yogaos.ru", password_hash=hash_password(bootstrap.LEGACY_SHARED_PASSWORD),
+    ))
+    teacher = rows["teacher"]
+    profile = await client.patch(f"{base}/{teacher['id']}/profile", headers=administrator, json={
+        "full_name": "Actual instructor", "email": "actual-instructor@example.com",
+    })
+    assert profile.status_code == 200, profile.text
+    await bootstrap.prepare_studio(admin_credentials["email"], bootstrap.DEFAULT_STUDIO_SLUG)
+    assert (await client.get("students", headers=administrator, params=scope)).json() == students
+    members = (await client.get(f"{base}/access", headers=administrator)).json()
+    assert any(row["user"]["email"] == "actual-instructor@example.com" for row in members)
+    assert next(row for row in members if row["role"] == "owner")["user"]["id"] == rows["owner"]["user"]["id"]
+    assert (await client.post("auth/login", json={
+        "email": "anna@yogaos.ru", "password": bootstrap.LEGACY_SHARED_PASSWORD,
+    })).status_code == 401
+    studios = (await client.get("me/organizations", headers=administrator)).json()
+    assert [row["slug"] for row in studios] == [bootstrap.DEFAULT_STUDIO_SLUG]
+    teach_scope = {**administrator, "X-Teacher-Scope": teacher["user"]["id"]}
+    assert (await client.get("crm/attendance", headers=teach_scope, params=scope)).status_code == 200
+    assert (await client.get("me", headers=teach_scope)).json()["email"] == admin_credentials["email"]
+    assert (await client.post("auth/login", json=admin_credentials)).status_code == 200
 
 
 async def test_password_recovery_link_is_single_use(tutor_api, monkeypatch):

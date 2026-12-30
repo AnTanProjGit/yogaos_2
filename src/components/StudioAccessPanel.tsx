@@ -7,6 +7,7 @@ import { Button, EmptyState, ErrorBanner, Field, Input, Modal, Select, SkeletonR
 
 interface MemberAccess extends StudioMember {
   allowed_roles: Role[];
+  full_access: boolean;
   can_reset_password: boolean;
   can_revoke_access: boolean;
   student_id: string | null;
@@ -16,7 +17,7 @@ type MemberAction = { member: MemberAccess; type: "role" | "profile" | "password
 
 const titles = {
   role: "Изменить роль",
-  profile: "Изменить имя участника",
+  profile: "Изменить профиль участника",
   password: "Сменить пароль",
   revoke: "Отозвать доступ",
 };
@@ -27,12 +28,14 @@ export function StudioAccessPanel({
   students,
   onMembersChanged,
   onOwnPasswordChanged,
+  onOpenTeacherStream,
 }: {
   orgId: string;
   userId: string;
   students: Student[];
   onMembersChanged: () => void;
   onOwnPasswordChanged: () => void;
+  onOpenTeacherStream?: (teacher: { id: string; name: string }) => void;
 }) {
   const membersPath = `/organizations/${orgId}/members`;
   const [members, setMembers] = useState<MemberAccess[]>([]);
@@ -45,6 +48,7 @@ export function StudioAccessPanel({
   const [role, setRole] = useState<Role>("teacher");
   const [studentId, setStudentId] = useState("");
   const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [recoveryLink, setRecoveryLink] = useState("");
@@ -89,6 +93,7 @@ export function StudioAccessPanel({
     setRole(member.role);
     setStudentId(member.student_id || "");
     setFullName(member.user.full_name);
+    setEmail(member.user.email);
     setPassword("");
     setConfirmation("");
     setRecoveryLink("");
@@ -139,8 +144,10 @@ export function StudioAccessPanel({
         });
         setNotice(`Роль обновлена для ${member.user.email}.`);
       } else if (type === "profile") {
-        await apiRequest(`${path}/profile`, { method: "PATCH", body: { full_name: fullName.trim() } });
-        setNotice(`Имя для ${member.user.email} обновлено.`);
+        await apiRequest(`${path}/profile`, {
+          method: "PATCH", body: { full_name: fullName.trim(), email: email.trim() },
+        });
+        setNotice(`Профиль для ${email.trim()} обновлён.`);
       } else if (type === "password") {
         await apiRequest(`${path}/password`, { method: "PUT", body: { password } });
         close();
@@ -200,17 +207,20 @@ export function StudioAccessPanel({
                     {member.user.full_name}{member.user.id === userId ? " (вы)" : ""}
                   </p>
                   <p className="break-all text-xs text-ink-muted">
-                    {member.user.email} · {ROLE_LABELS[member.role]}{!member.user.is_active ? " · Неактивен" : ""}
+                    {member.user.email} · {ROLE_LABELS[member.role]}{member.full_access ? " · Полный доступ" : ""}{!member.user.is_active ? " · Неактивен" : ""}
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {onOpenTeacherStream && member.user.is_active && member.user.id !== userId && (member.role === "teacher" || member.role === "owner") ? (
+                  <Button size="sm" onClick={() => onOpenTeacherStream({ id: member.user.id, name: member.user.full_name })}>Открыть поток</Button>
+                ) : null}
                 {member.allowed_roles.length ? (
                   <Button size="sm" onClick={() => open("role", member)}>Роль</Button>
                 ) : null}
                 {member.can_reset_password ? (
                   <>
-                    <Button size="sm" onClick={() => open("profile", member)}>Имя</Button>
+                    <Button size="sm" onClick={() => open("profile", member)}>Профиль</Button>
                     <Button size="sm" onClick={() => open("password", member)}>
                       <KeyRound aria-hidden="true" className="h-3.5 w-3.5" /> Пароль
                     </Button>
@@ -247,9 +257,16 @@ export function StudioAccessPanel({
                 ) : null}
               </>
             ) : action.type === "profile" ? (
-              <Field label="Имя и фамилия">
-                <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required minLength={2} maxLength={200} disabled={saving} />
-              </Field>
+              <>
+                <Field label="Имя и фамилия">
+                  <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required minLength={2} maxLength={200} disabled={saving} />
+                </Field>
+                {action.member.user.id !== userId ? (
+                  <Field label="Email для входа" hint="После смены email задайте новый пароль или создайте ссылку восстановления.">
+                    <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={254} disabled={saving} />
+                  </Field>
+                ) : null}
+              </>
             ) : action.type === "password" ? (
               <>
                 <Field label="Новый пароль" hint="Не менее 8 символов. После смены пароля потребуется войти заново.">

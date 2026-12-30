@@ -1,7 +1,7 @@
-import type { ClassBlockCheck, Role, TokenPair } from "../types";
+import type { ClassBlockCheck, TokenPair } from "../types";
 
-type BrowserSession = { access_token: string; demo_roles: Role[]; demo_role: Role | null };
-type SessionTokens = TokenPair & { browser?: Omit<BrowserSession, "access_token"> };
+type BrowserSession = { access_token: string };
+type SessionTokens = TokenPair & { browser?: boolean };
 
 const BASE = "/api/v1";
 const SESSION_KEY = "yogaos.session";
@@ -90,7 +90,8 @@ export class ApiError extends Error {
 
 let tokens: SessionTokens | null = null;
 try {
-  tokens = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+  const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+  if (typeof saved?.browser !== "object") tokens = saved;
 } catch {
   tokens = null;
 }
@@ -179,12 +180,12 @@ async function rawFetch(
   return data;
 }
 
-function browserTokens({ access_token, ...browser }: BrowserSession): SessionTokens {
-  return { access_token, browser, refresh_token: "", token_type: "bearer" };
+function browserTokens({ access_token }: BrowserSession): SessionTokens {
+  return { access_token, browser: true, refresh_token: "", token_type: "bearer" };
 }
 
-export function getDemoSession() {
-  return tokens?.browser;
+export function isBrowserSessionRemembered() {
+  return Boolean(tokens?.browser);
 }
 
 export async function rememberCurrentSession() {
@@ -197,14 +198,6 @@ export async function restoreBrowserSession() {
   if (session) saveTokens(browserTokens(session));
 }
 
-async function requestDemoRole(role: Role) {
-  return (await rawFetch("/auth/demo-role", { method: "PUT", body: { role } })) as BrowserSession;
-}
-
-export async function switchDemoRole(role: Role) {
-  saveTokens(browserTokens(await requestDemoRole(role)));
-}
-
 async function refreshSession(): Promise<void> {
   const session = tokens;
   if (!session) {
@@ -214,9 +207,7 @@ async function refreshSession(): Promise<void> {
   }
   if (!refreshPromise) {
     const renewal = session.browser
-      ? (session.browser.demo_role && session.browser.demo_role !== "admin"
-        ? requestDemoRole(session.browser.demo_role)
-        : rawFetch("/auth/session") as Promise<BrowserSession | null>)
+      ? (rawFetch("/auth/session") as Promise<BrowserSession | null>)
         .then((result) => {
           if (!result) throw new ApiError(401);
           return browserTokens(result);

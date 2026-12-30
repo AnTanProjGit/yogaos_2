@@ -14,7 +14,6 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://yogaos:yogaos@127.0.0.1:55432/yogaos"
     jwt_secret_key: str = DEV_SIGNING_KEY
     firebase_project_id: str | None = None
-    development_access_admin_email: str | None = None
     public_app_url: AnyHttpUrl | None = None
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, ge=1, le=65535)

@@ -1,22 +1,19 @@
 import uuid
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.browser_sessions import read_browser_session
-from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.demo import DEMO_STUDIO_ID
-from app.core.security import decode_token, is_local_development
+from app.core.security import decode_token
 from app.models import Membership, Organization, Role, User
 
 bearer = HTTPBearer(auto_error=False)
 
 
 async def current_user(
-    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: AsyncSession = Depends(get_db),
 ) -> User:
     if not credentials:
@@ -29,20 +26,8 @@ async def current_user(
         raise HTTPException(status_code=401, detail="Session has been revoked")
     if session_id is not None:
         session = await read_browser_session(db, session_id=session_id)
-        if session is None:
+        if session is None or session[1].id != user_id:
             raise HTTPException(401, "Session has been revoked")
-        _, principal = session
-        if principal.id != user_id:
-            configured = get_settings().development_access_admin_email
-            scopes = (await db.execute(select(Membership.user_id, Membership.organization_id, Membership.role).where(
-                Membership.user_id.in_((principal.id, user_id)),
-            ))).all()
-            if (
-                not configured or principal.email.casefold() != configured.casefold() or not is_local_development(request)
-                or not any(user == principal.id and org == DEMO_STUDIO_ID and role in ADMIN_ROLES for user, org, role in scopes)
-                or {org for user, org, _ in scopes if user == user_id} != {DEMO_STUDIO_ID}
-            ):
-                raise HTTPException(401, "Demo role is unavailable")
     return user
 
 

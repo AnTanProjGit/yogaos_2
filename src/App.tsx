@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
-  apiRequest, clearTokens, getDemoSession, isSignedIn, logoutApi, rememberCurrentSession, restoreBrowserSession,
-  setOnExpired, setTeacherScope, switchDemoRole,
+  apiRequest, clearTokens, isBrowserSessionRemembered, isSignedIn, logoutApi, rememberCurrentSession, restoreBrowserSession,
+  setOnExpired, setTeacherScope,
 } from "./lib/api";
-import { isAdminRole, ROLE_LABELS } from "./lib/format";
-import type { AppSection, Membership, Role, User } from "./types";
+import { isAdminRole } from "./lib/format";
+import type { AppSection, Membership, User } from "./types";
 import { AppShell } from "./components/AppShell";
 import { Button } from "./components/ui";
 import { LoginPage, StudioEntryPage } from "./pages/AccessPage";
@@ -19,7 +19,6 @@ import { StudioSettingsPage } from "./pages/StudioSettingsPage";
 import { StudentPortalPage } from "./pages/StudentPortalPage";
 
 const THEME_KEY = "yogaos.theme";
-const DEMO_STUDIO_SLUG = "tihiy-sad-demo";
 
 function lastStudioKey(userId: string) {
   return `yogaos.studio.${userId}`;
@@ -40,7 +39,7 @@ export function App() {
   const [managingStudios, setManagingStudios] = useState(false);
   const [resetToken, setResetToken] = useState(getRecoveryToken);
   const [accountError, setAccountError] = useState("");
-  const [switchingRole, setSwitchingRole] = useState(false);
+  const [remembering, setRemembering] = useState(false);
 
   const [section, setSection] = useState<AppSection>("today");
   const [dark, setDark] = useState<boolean>(() => {
@@ -110,8 +109,7 @@ export function App() {
       if (chosen && orgs.some((o) => o.organization_id === chosen)) {
         setActiveOrgId(chosen);
       } else if (orgs.length > 0) {
-        const demo = orgs.find((entry) => entry.slug === DEMO_STUDIO_SLUG);
-        setActiveOrgId((demo || orgs[0]).organization_id);
+        setActiveOrgId(orgs[0].organization_id);
       } else {
         setActiveOrgId(null);
       }
@@ -203,31 +201,15 @@ export function App() {
     }
   }, [resetSession]);
 
-  async function handleDemoRole(role: Role) {
-    setAccountError("");
-    setSwitchingRole(true);
-    try {
-      await switchDemoRole(role);
-      resetSession();
-      setScheduleTarget(null);
-      setLibraryTarget(null);
-      await loadAccount();
-    } catch (err) {
-      setAccountError(err instanceof Error ? err.message : "Не удалось переключить роль.");
-    } finally {
-      setSwitchingRole(false);
-    }
-  }
-
   async function rememberSignIn() {
     setAccountError("");
-    setSwitchingRole(true);
+    setRemembering(true);
     try {
       await rememberCurrentSession();
     } catch (err) {
       setAccountError(err instanceof Error ? err.message : "Не удалось запомнить вход.");
     } finally {
-      setSwitchingRole(false);
+      setRemembering(false);
     }
   }
 
@@ -275,36 +257,10 @@ export function App() {
     );
   }
 
-  const demo = getDemoSession();
-  const demoStudio = memberships.find((entry) => entry.slug === DEMO_STUDIO_SLUG);
   const accountActions = (
     <>
       {accountError ? <span role="alert" className="text-xs text-red-700 dark:text-red-400">{accountError}</span> : null}
-      {demoStudio && demoStudio.organization_id !== activeStudio.organization_id ? (
-        <Button
-          size="sm"
-          onClick={() => handleSelectStudio(demoStudio.organization_id)}
-          aria-label="Открыть демо-студию"
-          title={demoStudio.name}
-        >
-          Демо-данные
-        </Button>
-      ) : null}
-      {!demo ? <Button size="sm" loading={switchingRole} onClick={() => void rememberSignIn()}>Запомнить вход</Button> : null}
-      {demo && demo.demo_roles.length > 1 ? (
-        <label className="flex items-center gap-2 text-xs text-ink-muted">
-          <span className="hidden sm:inline">Демо-роль</span>
-          <select
-            aria-label="Демо-роль"
-            className="h-9 rounded-lg border border-line bg-surface px-2 text-xs font-medium text-ink"
-            value={demo.demo_role || "admin"}
-            disabled={switchingRole}
-            onChange={(e) => void handleDemoRole(e.target.value as Role)}
-          >
-            {demo.demo_roles.map((role) => <option value={role} key={role}>{ROLE_LABELS[role]}</option>)}
-          </select>
-        </label>
-      ) : null}
+      {!isBrowserSessionRemembered() ? <Button size="sm" loading={remembering} onClick={() => void rememberSignIn()}>????????? ????</Button> : null}
     </>
   );
 

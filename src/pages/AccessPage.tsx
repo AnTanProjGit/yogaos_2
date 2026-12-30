@@ -111,12 +111,6 @@ export function LoginPage({
     void submitCredentials(mode, credentials);
   }
 
-  function signInToDemo(demoEmail: string) {
-    setEmail(demoEmail);
-    setPassword("");
-    void submitCredentials("login", { email: demoEmail, password: "yogaos123" });
-  }
-
   async function handleGoogleSignIn() {
     setError("");
     setBusy(true);
@@ -232,22 +226,6 @@ export function LoginPage({
             </Button>
           </form>
 
-          {mode === "login" ? (
-            <div className="border-t border-line pt-5 space-y-2.5">
-              <p className="text-xs text-ink-subtle">Быстрый вход в студию «Тихий сад · Демо»</p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" disabled={busy} onClick={() => signInToDemo("anna@yogaos.ru")}>
-                  Владелец
-                </Button>
-                <Button size="sm" variant="secondary" disabled={busy} onClick={() => signInToDemo("elena@yogaos.ru")}>
-                  Преподаватель
-                </Button>
-                <Button size="sm" variant="secondary" disabled={busy} onClick={() => signInToDemo("maria@example.com")}>
-                  Ученик
-                </Button>
-              </div>
-            </div>
-          ) : null}
           {forgotOpen || resetToken ? (
             <PasswordRecoveryModal
               key={resetToken || "forgot"}

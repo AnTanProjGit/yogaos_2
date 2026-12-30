@@ -83,7 +83,7 @@ async def invite(
     db: AsyncSession = Depends(get_db),
 ):
     organization, membership = access
-    if payload.role != "student" and membership.role != Role.owner:
+    if payload.role != "student" and not membership.manages_team:
         raise HTTPException(403, "Only the owner can invite staff")
     await lock_studio(db, organization.id)
     if payload.student_id is not None:
