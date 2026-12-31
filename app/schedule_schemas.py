@@ -39,6 +39,10 @@ class InstructorRead(BaseModel):
     full_name: str
 
 
+class WorkedMinutesInput(BaseModel):
+    worked_minutes: int | None = Field(ge=0, le=720)
+
+
 class ScheduleRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,6 +62,7 @@ class ScheduleRead(BaseModel):
     cancelled_at: datetime | None
     confirmed: int
     waitlisted: int
+    worked_minutes: int | None = None
 
 
 class ScheduleDetail(ScheduleRead):

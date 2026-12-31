@@ -8,9 +8,10 @@ from sqlalchemy.orm import defer
 
 from app.api.schedule import counts, find_schedule, summary
 from app.core.db import get_db
-from app.crm_models import CrmLead, PaymentSchedule, SubscriptionPlan
+from app.crm_models import CrmLead, FinanceTransaction, PaymentSchedule, SubscriptionPlan
 from app.crm_schemas import (
     AttendanceRow,
+    FinanceStatusUpdate,
     GroupPaymentSummary,
     LeadInput,
     LeadRead,
@@ -19,6 +20,7 @@ from app.crm_schemas import (
     PaymentRead,
     PaymentReport,
     PaymentTotals,
+    FinanceSummary, FinanceTransactionInput, FinanceTransactionRead,
     PaymentUpdate,
     SubscriptionInput,
     SubscriptionRead,
@@ -33,6 +35,88 @@ from app.studio_settings import lock_studio
 from app.teacher_scope import instructor, teacher_scope, teacher_students
 
 router = APIRouter()
+
+
+@router.get("/finance/transactions", response_model=list[FinanceTransactionRead])
+async def list_finance_transactions(
+    access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
+):
+    rows = await db.execute(
+        select(FinanceTransaction, User.full_name)
+        .outerjoin(User, User.id == FinanceTransaction.instructor_id)
+        .where(FinanceTransaction.organization_id == access[0].id)
+        .order_by(FinanceTransaction.occurred_on.desc(), FinanceTransaction.created_at.desc())
+    )
+    return [FinanceTransactionRead(
+        **FinanceTransactionInput.model_validate(row).model_dump(), id=row.id,
+        organization_id=row.organization_id, instructor_name=name, created_at=row.created_at,
+    ) for row, name in rows]
+
+
+@router.get("/finance/summary", response_model=FinanceSummary)
+async def finance_summary(
+    access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.scalars(select(FinanceTransaction).where(
+        FinanceTransaction.organization_id == access[0].id,
+        FinanceTransaction.status != "cancelled",
+    ))).all()
+    income = sum(row.amount_minor for row in rows if row.kind == "income" and row.status == "paid")
+    expenses = sum(row.amount_minor for row in rows if row.kind == "expense" and row.status == "paid")
+    planned = sum(row.amount_minor for row in rows if row.kind == "expense" and row.status == "planned")
+    by_category: dict[str, int] = {}
+    for row in rows:
+        sign = 1 if row.kind == "income" else -1
+        by_category[row.category] = by_category.get(row.category, 0) + sign * row.amount_minor
+    return FinanceSummary(
+        income_minor=income, expense_minor=expenses, profit_minor=income - expenses,
+        planned_expense_minor=planned, by_category=by_category,
+    )
+
+
+@router.post("/finance/transactions", response_model=FinanceTransactionRead, status_code=201)
+async def create_finance_transaction(
+    payload: FinanceTransactionInput, access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
+):
+    if payload.instructor_id:
+        await instructor(db, access[0].id, payload.instructor_id)
+    row = FinanceTransaction(organization_id=access[0].id, **payload.model_dump())
+    db.add(row)
+    await db.flush()
+    name = await db.scalar(select(User.full_name).where(User.id == row.instructor_id)) if row.instructor_id else None
+    await db.commit()
+    return FinanceTransactionRead(
+        **FinanceTransactionInput.model_validate(row).model_dump(), id=row.id,
+        organization_id=row.organization_id, instructor_name=name, created_at=row.created_at,
+    )
+
+
+@router.delete("/finance/transactions/{transaction_id}", status_code=204)
+async def delete_finance_transaction(
+    transaction_id: uuid.UUID, access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
+):
+    row = await db.scalar(select(FinanceTransaction).where(
+        FinanceTransaction.id == transaction_id, FinanceTransaction.organization_id == access[0].id,
+    ))
+    if row is None:
+        raise HTTPException(404, "Finance transaction not found")
+    await db.delete(row)
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.patch("/finance/transactions/{transaction_id}/status", status_code=204)
+async def update_finance_status(
+    transaction_id: uuid.UUID, payload: FinanceStatusUpdate,
+    access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
+):
+    await lock_studio(db, access[0].id)
+    row = await studio_record(
+        db, FinanceTransaction, access[0].id, transaction_id, "Finance transaction not found",
+    )
+    row.status = payload.status
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/crm/schedules", response_model=list[ScheduleRead])

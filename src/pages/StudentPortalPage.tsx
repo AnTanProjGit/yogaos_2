@@ -41,6 +41,7 @@ import type {
 } from "../types";
 import { PaymentScheduleModal, PaymentStatusButton } from "../components/PaymentStatus";
 import { StudentMaxBot } from "../components/StudentMaxBot";
+import { MaxConnection } from "../components/MaxConnection";
 import {
   Button,
   EmptyState,
@@ -705,7 +706,7 @@ export function StudentPortalPage({
                             <p className="text-xs text-ink-muted">
                               {s.instructor_name} · {s.room} ·{" "}
                               <span className="font-mono tabular-nums">
-                                {s.confirmed}/{s.capacity} мест
+                                {s.available_places} свободных мест · {s.confirmed}/{s.capacity} мест
                               </span>
                               {s.waitlisted > 0 ? ` · очередь ${s.waitlisted}` : ""}
                             </p>
@@ -1095,6 +1096,8 @@ export function StudentPortalPage({
 
         {/* TAB 5: INTERACTIVE MAX-BOT */}
         {tab === "max" ? (
+          <div className="space-y-4">
+          <MaxConnection key={orgId} orgId={orgId} student />
           <StudentMaxBot
             orgId={orgId}
             studioName={studio.name}
@@ -1114,6 +1117,7 @@ export function StudentPortalPage({
               setTab("schedule");
             }}
           />
+          </div>
         ) : null}
       </main>
 

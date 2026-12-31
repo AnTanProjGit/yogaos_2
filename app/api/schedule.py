@@ -32,6 +32,7 @@ from app.schedule_schemas import (
     ScheduleEdit,
     SchedulePage,
     ScheduleRead,
+    WorkedMinutesInput,
 )
 from app.students import find_student, linked_student, student_name
 from app.studio_schemas import ExerciseSettings
@@ -76,6 +77,7 @@ def summary(schedule: Schedule, confirmed: int = 0, waitlisted: int = 0) -> Sche
         starts_at=schedule.starts_at, ends_at=schedule.ends_at, capacity=schedule.capacity,
         waitlist_enabled=schedule.waitlist_enabled, cancelled_at=schedule.cancelled_at,
         confirmed=confirmed, waitlisted=waitlisted,
+        worked_minutes=schedule.worked_minutes,
     )
 
 
@@ -275,6 +277,20 @@ async def update_schedule(
         confirmed, waitlisted = stats.get((schedule_id, "confirmed"), 0), stats.get((schedule_id, "waitlisted"), 0)
     await db.commit()
     return summary(schedule, confirmed, waitlisted)
+
+
+@router.put("/schedules/{schedule_id}/timesheet", status_code=204)
+async def update_timesheet(
+    schedule_id: uuid.UUID, payload: WorkedMinutesInput,
+    access: StudioAccess = Depends(admin_access), db: AsyncSession = Depends(get_db),
+):
+    await lock_studio(db, access[0].id)
+    schedule = await find_schedule(db, access[0].id, schedule_id)
+    if not schedule.instructor_id or schedule.cancelled_at or schedule.ends_at > datetime.now(UTC):
+        raise HTTPException(409, "Only completed, non-cancelled lessons can be recorded in the timesheet")
+    schedule.worked_minutes = payload.worked_minutes
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/schedules/{schedule_id}", response_model=ScheduleDetail)

@@ -187,6 +187,7 @@ export interface ScheduleSummary {
   cancelled_at: string | null;
   confirmed: number;
   waitlisted: number;
+  worked_minutes?: number | null;
 }
 
 export interface ScheduleDetail extends ScheduleSummary {
@@ -301,6 +302,28 @@ export interface PaymentSchedule {
   installments: PaymentInstallment[];
   notes: string | null;
   updated_at: string;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  organization_id: string;
+  kind: "income" | "expense";
+  category: string;
+  amount_minor: number;
+  occurred_on: string;
+  description: string;
+  instructor_id: string | null;
+  instructor_name: string | null;
+  status: "planned" | "paid" | "cancelled";
+  created_at: string;
+}
+
+export interface FinanceSummary {
+  income_minor: number;
+  expense_minor: number;
+  profit_minor: number;
+  planned_expense_minor: number;
+  by_category: Record<string, number>;
 }
 
 export interface GroupPaymentSummary {
@@ -508,6 +531,7 @@ export interface StudentAvailableSchedule {
   ends_at: string;
   capacity: number;
   confirmed: number;
+  available_places: number;
   waitlisted: number;
   waitlist_enabled: boolean;
   my_booking_id: string | null;

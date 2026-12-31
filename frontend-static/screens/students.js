@@ -183,27 +183,11 @@ function showProfile(target, student, ctx) {
       <p>${archive ? "Карточка сохранится в реестре со статусом «В архиве»." : "Карточка снова получит статус «Активен»."}</p>
       ${formMessages}<div class="button-row"><button type="button" class="button secondary" data-close autofocus>Отмена</button>
       <button type="submit" class="button primary">${archive ? "Архивировать" : "Восстановить"}</button></div>
-    </form></dialog>
-    <dialog aria-labelledby="anonymize-title" data-anonymize-dialog><form class="stack">
-      <h2 id="anonymize-title">Обезличить карточку?</h2>
-      <p>В CRM сохранятся ФИО и телефон. Email, заметки и сведения о здоровье будут удалены. Аккаунт, связь с MAX и будущие записи будут отозваны. Тренер продолжит видеть код ученика.</p>
-      ${formMessages}<div class="button-row">
-        <button type="button" class="button secondary" data-close autofocus>Назад</button>
-        <button type="submit" class="button primary">Обезличить</button></div>
     </form></dialog>` : ""}
   </div>`;
   if (!editable) return;
   const invitation = target.querySelector("[data-invitation]");
   if (invitation) bindInvitation(invitation, ctx, student);
-  const anonymize = target.querySelector("[data-anonymize-dialog]");
-  const anonymizeOpener = target.querySelector("[data-anonymize]");
-  anonymizeOpener.onclick = () => anonymize.showModal();
-  anonymize.querySelector("[data-close]").onclick = () => anonymize.close();
-  anonymize.onclose = () => anonymizeOpener.focus();
-  bindForm(anonymize.querySelector("form"), async () => {
-    await ctx.request(`/students/${student.id}/anonymize`, { method: "POST" });
-    if (!ctx.signal.aborted) ctx.render();
-  }, { signal: ctx.signal });
   const dialog = target.querySelector("[data-archive-dialog]");
   const opener = target.querySelector("[data-archive]");
   const close = target.querySelector("[data-close]");

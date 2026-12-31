@@ -8,6 +8,7 @@ import type {
   SubscriptionPlan,
 } from "../types";
 import { StudentMaxBot } from "./StudentMaxBot";
+import { MaxConnection } from "./MaxConnection";
 import {
   Button,
   ErrorBanner,
@@ -129,6 +130,7 @@ export function MaxBotAdminPanel({
 
   return (
     <div className="space-y-6">
+      <MaxConnection key={orgId} orgId={orgId} />
       {/* Compact status strip */}
       <section className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-line rounded-xl border border-line bg-surface overflow-hidden">
         <div className="p-4">

@@ -111,6 +111,36 @@ class PaymentTotals(BaseModel):
     total_debt_minor: int
 
 
+class FinanceTransactionInput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    kind: Literal["income", "expense"]
+    category: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    amount_minor: int = Field(gt=0, le=1_000_000_000)
+    occurred_on: AwareDatetime
+    description: str = Field(default="", max_length=2000)
+    instructor_id: uuid.UUID | None = None
+    status: Literal["planned", "paid", "cancelled"] = "planned"
+
+
+class FinanceTransactionRead(FinanceTransactionInput):
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    instructor_name: str | None
+    created_at: datetime
+
+
+class FinanceSummary(BaseModel):
+    income_minor: int
+    expense_minor: int
+    profit_minor: int
+    planned_expense_minor: int
+    by_category: dict[str, int]
+
+
+class FinanceStatusUpdate(BaseModel):
+    status: Literal["planned", "paid", "cancelled"]
+
+
 class GroupPaymentSummary(PaymentTotals):
     schedule_id: uuid.UUID
     paid_count: int

@@ -262,6 +262,7 @@ class Schedule(Base):
         Index("ix_schedules_series", "series_id"),
         CheckConstraint("starts_at < ends_at", name="ck_schedule_time"),
         CheckConstraint("capacity BETWEEN 1 AND 100", name="ck_schedule_capacity"),
+        CheckConstraint("worked_minutes BETWEEN 0 AND 720", name="ck_schedule_worked_minutes"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -280,6 +281,7 @@ class Schedule(Base):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     capacity: Mapped[int] = mapped_column(Integer)
     waitlist_enabled: Mapped[bool] = mapped_column(Boolean)
+    worked_minutes: Mapped[int | None] = mapped_column(Integer)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

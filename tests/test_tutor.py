@@ -728,8 +728,17 @@ async def test_schedule_rechecks_waitlist_and_records_attendance(tutor_api):
         statuses.append(bool(detail.json()["cancelled_at"]))
     assert statuses == [False, True, True]
 
+    timesheet = f"{path}/timesheet"
+    assert (await client.put(timesheet, headers=owner, params=scope, json={"worked_minutes": 55})).status_code == 409
+    await connection.execute(update(Schedule).where(Schedule.id == uuid.UUID(schedule_id)).values(
+        starts_at=now - timedelta(hours=1), ends_at=now - timedelta(minutes=5),
+    ))
+    assert (await client.put(timesheet, headers=teacher, params=scope, json={"worked_minutes": 55})).status_code == 403
+    assert (await client.put(timesheet, headers=owner, params=scope, json={"worked_minutes": 55})).status_code == 204
+    assert (await client.get(path, headers=owner, params=scope)).json()["worked_minutes"] == 55
 
-async def test_role_invitations_crm_anonymization_and_private_learner_portal(tutor_api):
+
+async def test_role_invitations_crm_archiving_and_private_learner_portal(tutor_api):
     client, connection = tutor_api
     _, owner = await register(client, "Владелец")
     learner_login, learner = await register(client, "Ученик")
@@ -751,10 +760,10 @@ async def test_role_invitations_crm_anonymization_and_private_learner_portal(tut
     joined = await client.post(accept_endpoint, headers=instructor, json={"code": staff_invite.json()["code"]})
     assert joined.status_code == 200 and joined.json()["role"] == "teacher"
     masked = await client.get(path, headers=instructor, params=scope)
-    assert masked.json()["full_name"].startswith("Ученик ")
+    assert masked.json()["full_name"] == personal["full_name"]
     assert all(masked.json()[key] is None for key in ("email", "phone", "notes"))
     assert (await client.patch(path, headers=instructor, params=scope, json={"full_name": "Новое имя"})).status_code == 403
-    assert (await client.post(f"{path}/anonymize", headers=instructor, params=scope)).status_code == 403
+    assert (await client.post(f"{path}/anonymize", headers=instructor, params=scope)).status_code == 404
     assert (await client.get(f"organizations/{scope['organization_id']}/members", headers=instructor)).status_code == 403
 
     data = {"role": "student", "email": learner_login["email"], "student_id": student_id}
@@ -773,23 +782,17 @@ async def test_role_invitations_crm_anonymization_and_private_learner_portal(tut
         "consent": True, "conditions": ["Чувствительные сведения"],
     })
     assert profile.status_code == 200
-    anonymized = await client.post(f"{path}/anonymize", headers=owner, params=scope)
-    assert anonymized.status_code == 200
-    assert anonymized.json()["anonymized_at"]
-    assert anonymized.json()["full_name"] == personal["full_name"]
-    assert anonymized.json()["phone"] == personal["phone"]
-    assert all(anonymized.json()[key] is None for key in ("email", "notes"))
-    masked_after = await client.get(path, headers=instructor, params=scope)
-    assert masked_after.json()["full_name"] == masked.json()["full_name"] and masked_after.json()["phone"] is None
-    assert not anonymized.json()["is_active"] and not anonymized.json()["account_linked"]
-    assert (await client.post(f"{path}/anonymize", headers=owner, params=scope)).json() == anonymized.json()
-    assert (await client.patch(path, headers=owner, params=scope, json={"is_active": True})).status_code == 409
-    assert (await client.get("student/portal", headers=learner, params=scope)).status_code == 404
+    assert (await client.post(f"{path}/anonymize", headers=owner, params=scope)).status_code == 404
+    preserved = (await client.get(path, headers=owner, params=scope)).json()
+    assert preserved["anonymized_at"] is None
+    assert all(preserved[key] == personal[key] for key in ("full_name", "phone", "email", "notes"))
+    assert preserved["is_active"] and preserved["account_linked"]
+    assert (await client.get("student/portal", headers=learner, params=scope)).status_code == 200
     assert (await client.get("me", headers=learner)).status_code == 200
     assert await connection.scalar(select(StudentHealth.student_id).where(
         StudentHealth.student_id == uuid.UUID(student_id),
-    )) is None
-    assert await connection.scalar(select(Student.user_id).where(Student.id == uuid.UUID(student_id))) is None
+    )) == uuid.UUID(student_id)
+    assert await connection.scalar(select(Student.user_id).where(Student.id == uuid.UUID(student_id))) is not None
 
 
 async def test_students_receive_only_published_yoga_quotes_and_staff_choose_model(tutor_api, monkeypatch):
@@ -924,6 +927,10 @@ async def test_max_link_bookings_payments_reminders_and_group_adaptation(tutor_a
     })
     assert schedule.status_code == 201
     schedule_id = schedule.json()["id"]
+    preview = await client.get("studio/max-bot-settings", headers=owner, params=scope)
+    assert preview.status_code == 200
+    preview_schedule = preview.json()["preview"]["schedules"][0]
+    assert preview_schedule["available_places"] == 2 and preview_schedule["waitlisted"] == 0
     enrolled = await client.post(f"schedules/{schedule_id}/book", headers=owner, params=scope, json={"student_id": student_id})
     assert enrolled.status_code == 201
     booking_id = enrolled.json()["id"]
@@ -1025,14 +1032,32 @@ async def test_max_link_bookings_payments_reminders_and_group_adaptation(tutor_a
         assert "Адаптация сохранена" in sent[-1][2] and "Личный диагноз" not in sent[-1][2]
         assert "Личное имя" not in sent[-1][2] and "71234567890" not in sent[-1][2]
 
-    anonymized = await client.post(f"students/{student_id}/anonymize", headers=owner, params=scope)
-    assert anonymized.json()["full_name"] == "Личное имя" and anonymized.json()["phone"] == "+71234567890"
-    assert anonymized.json()["email"] is None
+    assert (await client.post(f"students/{student_id}/anonymize", headers=owner, params=scope)).status_code == 404
     booking = (await connection.execute(select(Booking.adapted_plan, Booking.status).where(
         Booking.id == uuid.UUID(booking_id),
     ))).one()
-    assert booking.adapted_plan is None and booking.status == "cancelled"
-    assert (await client.get("student/portal", headers=learner, params=scope)).status_code == 404
+    assert booking.adapted_plan is not None and booking.status == "confirmed"
+    assert (await client.get("student/portal", headers=learner, params=scope)).status_code == 200
+
+async def test_admin_finance_and_max_settings(tutor_api):
+    client, _ = tutor_api
+    _, owner = await register(client, "Owner")
+    scope = {"organization_id": await create_studio(client, owner)}
+    foreign = {"organization_id": await create_studio(client, owner)}
+    preview = await client.get("studio/max-bot-settings", headers=owner, params=scope)
+    assert preview.status_code == 200 and "schedules" in preview.json()["preview"]
+    response = await client.post("finance/transactions", headers=owner, params=scope, json={
+        "kind": "expense", "category": "Rent", "amount_minor": 12500,
+        "occurred_on": datetime.now(UTC).isoformat(),
+    })
+    assert response.status_code == 201
+    path = f"finance/transactions/{response.json()['id']}/status"
+    assert (await client.patch(path, headers=owner, params=foreign, json={"status": "paid"})).status_code == 404
+    assert (await client.patch(path, headers=owner, params=scope, json={"status": "paid"})).status_code == 204
+    summary = await client.get("finance/summary", headers=owner, params=scope)
+    assert summary.json()["expense_minor"] == 12500
+    assert summary.json()["planned_expense_minor"] == 0
+
 
 async def test_react_crm_keeps_tenant_and_teacher_boundaries(tutor_api):
     client, connection = tutor_api

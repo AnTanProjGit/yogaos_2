@@ -14,14 +14,14 @@ def student_alias(student_id: uuid.UUID) -> str:
 
 
 def student_name(student_id: uuid.UUID, full_name: str, role: Role) -> str:
-    return full_name if role in ADMIN_ROLES else student_alias(student_id)
+    return full_name
 
 
 def student_read(student: Student, role: Role) -> StudentRead:
     if role in ADMIN_ROLES:
         return StudentRead.model_validate(student).model_copy(update={"account_linked": student.user_id is not None})
     return StudentRead(
-        id=student.id, organization_id=student.organization_id, full_name=student_alias(student.id),
+        id=student.id, organization_id=student.organization_id, full_name=student.full_name,
         is_active=student.is_active, anonymized_at=student.anonymized_at, created_at=student.created_at,
     )
 

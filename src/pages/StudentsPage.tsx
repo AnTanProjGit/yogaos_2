@@ -254,20 +254,6 @@ export function StudentsPage({
     }
   }
 
-  async function handleAnonymize() {
-    if (!selected) return;
-    try {
-      const updated = await apiRequest<Student>(`/students/${selected.id}/anonymize`, {
-        method: "POST",
-        orgId: studio.organization_id,
-      });
-      setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      setProfileMsg("Карточка обезличена");
-    } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : "Не удалось обезличить карточку.");
-    }
-  }
-
   async function handleSaveHealth(e: React.FormEvent) {
     e.preventDefault();
     if (!selected || !consent) {
@@ -582,9 +568,6 @@ export function StudentsPage({
                             <div className="flex items-center gap-2">
                               <Button size="sm" variant="secondary" onClick={handleToggleArchive}>
                                 {selected.is_active ? "В архив" : "Восстановить"}
-                              </Button>
-                              <Button size="sm" variant="ghost" onClick={handleAnonymize}>
-                                Обезличить
                               </Button>
                             </div>
                           </div>

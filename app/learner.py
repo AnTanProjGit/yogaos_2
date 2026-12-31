@@ -53,6 +53,7 @@ class AvailableSchedule(BaseModel):
     ends_at: datetime
     capacity: int
     confirmed: int
+    available_places: int
     waitlisted: int
     waitlist_enabled: bool
     my_booking_id: uuid.UUID | None
@@ -96,7 +97,7 @@ async def available_schedules(
     schedules = (await db.scalars(
         select(Schedule).where(
             Schedule.organization_id == organization_id, Schedule.cancelled_at.is_(None),
-            Schedule.starts_at >= now, Schedule.starts_at <= now + timedelta(days=14),
+            Schedule.starts_at >= now, Schedule.starts_at <= now + timedelta(days=7),
         ).order_by(Schedule.starts_at, Schedule.id).limit(limit),
     )).all()
     ids = [row.id for row in schedules]
@@ -122,6 +123,7 @@ async def available_schedules(
             room=schedule.room, instructor_name=schedule.instructor_name, format=schedule_format(schedule),
             timezone=schedule.timezone, starts_at=schedule.starts_at, ends_at=schedule.ends_at,
             capacity=schedule.capacity, confirmed=confirmed, waitlisted=waitlisted,
+            available_places=max(0, schedule.capacity - confirmed),
             waitlist_enabled=schedule.waitlist_enabled, my_booking_id=booking.id if booking else None,
             my_booking_status=booking.status if booking else None,
             my_confirmed_at=booking.confirmed_by_student_at if booking else None,

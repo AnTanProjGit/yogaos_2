@@ -16,6 +16,42 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    image: ${COMPOSE_PROJECT_NAME:-yogaos_2}-api
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+asyncpg://yogaos:yogaos@postgres:5432/yogaos
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:8000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_SENDER: ${SMTP_SENDER:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_IMPLICIT_TLS: ${SMTP_IMPLICIT_TLS:-true}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
+      MAX_BOT_HANDLE:
+      MAX_WEBHOOK_SECRET: ${MAX_WEBHOOK_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  max-worker:
+    image: ${COMPOSE_PROJECT_NAME:-yogaos_2}-api
+    profiles: [max]
+    command: ["python", "-m", "app.max_worker", "--poll"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://yogaos:yogaos@postgres:5432/yogaos
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_started
+
   ollama:
     image: ollama/ollama:0.13.5
     profiles: [ai]

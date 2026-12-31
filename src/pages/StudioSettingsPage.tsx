@@ -38,9 +38,11 @@ import {
 } from "../components/ui";
 import { CrmWorkspace } from "../components/CrmWorkspace";
 import { MaxBotAdminPanel } from "../components/MaxBotAdminPanel";
+import { FinancePanel } from "../components/FinancePanel";
+import { TrainerTimesheet } from "../components/TrainerTimesheet";
 import { StudioAccessPanel } from "../components/StudioAccessPanel";
 
-type AdminTab = "business" | "payments" | "trainers" | "maxbot" | "llm" | "rag" | "access";
+type AdminTab = "business" | "payments" | "finance" | "trainers" | "maxbot" | "llm" | "rag" | "access";
 
 const TRAINER_STREAM_BLOCKS = [
   "Сегодня",
@@ -419,6 +421,7 @@ export function StudioSettingsPage({
             options={[
               { value: "business", label: "Бизнес-сводка" },
               { value: "payments", label: "CRM и платежи", count: schedules.length },
+              { value: "finance", label: "Финансы" },
               { value: "trainers", label: "Для тренеров", count: teachers.length },
               { value: "maxbot", label: "MAX-бот ученика" },
               { value: "llm", label: "LLM и модели" },
@@ -563,10 +566,15 @@ export function StudioSettingsPage({
         />
       ) : null}
 
+      {tab === "finance" ? <FinancePanel key={orgId} orgId={orgId} instructors={instructors} onOpenCrm={() => setTab("payments")} /> : null}
+
       {/* STUDENT MAX-BOT PREVIEW & SETTINGS */}
       {tab === "maxbot" ? (
         <MaxBotAdminPanel orgId={orgId} studioName={studio.name} />
       ) : null}
+
+      {tab === "trainers" ? <TrainerTimesheet key={orgId} orgId={orgId} instructors={instructors}
+        timezone={settings?.config.timezone || "Europe/Moscow"} onOpenFinance={() => setTab("finance")} /> : null}
 
       {/* TRAINER ISOLATED STREAMS FORM */}
       {tab === "trainers" ? (
